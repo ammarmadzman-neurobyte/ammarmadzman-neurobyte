@@ -1,1 +1,195 @@
-this is my page
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Link Tree | Landing Page</title>
+    <style>
+        /* CSS VARIABLES - Easy to change colors */
+        :root {
+            --bg-color: #ffffff;
+            --text-main: #1a1a1a;
+            --text-sub: #666666;
+            --accent: #000000;
+            --button-bg: #f4f4f4;
+            --button-hover: #e8e8e8;
+            --transition: all 0.3s ease;
+        }
+
+        /* SMOOTH SCROLL */
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            line-height: 1.6;
+        }
+
+        /* 1. HEADER */
+        header {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 5%;
+            box-sizing: border-box;
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+        }
+
+        .logo {
+            font-weight: 700;
+            font-size: 1.2rem;
+            text-decoration: none;
+            color: var(--text-main);
+        }
+
+        .nav-btn {
+            text-decoration: none;
+            color: var(--text-main);
+            font-size: 0.9rem;
+            border: 1px solid var(--text-main);
+            padding: 8px 16px;
+            border-radius: 20px;
+            transition: var(--transition);
+        }
+
+        .nav-btn:hover {
+            background: var(--text-main);
+            color: white;
+        }
+
+        /* 2. SUBHEADER (Hero Section) */
+        .subheader {
+            padding: 120px 20px 40px;
+            text-align: center;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .profile-img {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            background: #ddd; /* Placeholder */
+            margin-bottom: 20px;
+            object-fit: cover;
+        }
+
+        .subheader h1 {
+            font-size: 2rem;
+            margin-bottom: 10px;
+        }
+
+        .subheader p {
+            color: var(--text-sub);
+            font-size: 1.1rem;
+        }
+
+        /* 3. BODY (Link Tree) */
+        .links-container {
+            padding: 20px;
+            max-width: 500px;
+            margin: 0 auto 100px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .link-card {
+            display: block;
+            background-color: var(--button-bg);
+            color: var(--text-main);
+            text-decoration: none;
+            padding: 20px;
+            text-align: center;
+            border-radius: 12px;
+            font-weight: 500;
+            transition: var(--transition);
+            border: 1px solid transparent;
+        }
+
+        .link-card:hover {
+            background-color: var(--button-hover);
+            transform: translateY(-2px);
+            border-color: #ddd;
+        }
+
+        /* 4. FOOTER */
+        footer {
+            padding: 60px 20px;
+            text-align: center;
+            border-top: 1px solid #eee;
+            background: #fafafa;
+        }
+
+        .social-links {
+            margin-bottom: 20px;
+        }
+
+        .social-links a {
+            margin: 0 10px;
+            text-decoration: none;
+            color: var(--text-sub);
+            font-size: 0.9rem;
+        }
+
+        .social-links a:hover {
+            color: var(--accent);
+        }
+
+        .copyright {
+            font-size: 0.8rem;
+            color: #999;
+        }
+
+        /* Responsive */
+        @media (max-width: 600px) {
+            .subheader h1 { font-size: 1.5rem; }
+            header { padding: 15px 20px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. HEADER -->
+    <header>
+        <a href="#" class="logo">PORTFOLIO.</a>
+        <a href="#contact" class="nav-btn">Connect</a>
+    </header>
+
+    <!-- 2. SUBHEADER -->
+    <section class="subheader">
+        <img src="https://via.placeholder.com/100" alt="Profile" class="profile-img">
+        <h1>Alex Rivera</h1>
+        <p>Digital Creator & Minimalist Designer based in NYC. Turning complex problems into simple solutions.</p>
+    </section>
+
+    <!-- 3. BODY -->
+    <main class="links-container">
+        <a href="https://yourwebsite.com" class="link-card" target="_blank">View My Portfolio</a>
+        <a href="https://github.com" class="link-card" target="_blank">GitHub Projects</a>
+        <a href="https://linkedin.com" class="link-card" target="_blank">Professional Resume</a>
+        <a href="https://twitter.com" class="link-card" target="_blank">Latest Thoughts on Twitter</a>
+        <a href="mailto:hello@example.com" class="link-card">Work with Me</a>
+    </main>
+
+    <!-- 4. FOOTER -->
+    <footer id="contact">
+        <div class="social-links">
+            <a href="#">LinkedIn</a>
+            <a href="#">Twitter</a>
+            <a href="#">Instagram</a>
+            <a href="#">Dribbble</a>
+        </div>
+        <p class="copyright">© 2023 Alex Rivera. Built with simplicity.</p>
+    </footer>
+
+</body>
+</html>
