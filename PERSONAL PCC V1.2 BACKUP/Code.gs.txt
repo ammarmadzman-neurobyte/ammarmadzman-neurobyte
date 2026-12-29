@@ -1,0 +1,260 @@
+const PCC_CONFIG = {
+  timezone: "Asia/Kuala_Lumpur",
+  version: "1.2"
+};
+
+// DO NOT RUN after the database has been created.
+function setupPersonalCommandCenter() {
+  throw new Error("Database already exists. Do not initialize again.");
+}
+
+// DATABASE CONNECTION
+function getDatabase() {
+  const id = PropertiesService.getScriptProperties().getProperty("DATABASE_ID");
+  if (!id) throw new Error("Database ID not found.");
+  return SpreadsheetApp.openById(id);
+}
+
+// DATE CONVERSION
+function formatDueDate(value) {
+  if (!value) return "";
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, PCC_CONFIG.timezone, "yyyy-MM-dd");
+  }
+  return String(value).slice(0, 10);
+}
+
+// GET CATEGORIES
+function getCategories() {
+  const sheet = getDatabase().getSheetByName("Categories");
+  if (!sheet) throw new Error("Categories sheet not found.");
+  return sheet.getDataRange().getValues()
+    .slice(1)
+    .filter(row => row[0])
+    .map(row => String(row[1]));
+}
+
+// VALIDATE TASK DATA
+function validateTask(data) {
+  if (!data || typeof data !== "object") throw new Error("Invalid task data.");
+
+  const name = String(data.name || "").trim();
+  const category = String(data.category || "").trim();
+  const notes = String(data.notes || "").trim();
+
+  if (!name || name.length > 200) {
+    throw new Error("Task name is required (maximum 200 characters).");
+  }
+  if (notes.length > 2000) throw new Error("Notes must not exceed 2000 characters.");
+
+  const categories = getCategories();
+  if (!categories.includes(category)) throw new Error("Invalid task category.");
+
+  const priorities = ["Low", "Medium", "High"];
+  const statuses = ["Pending", "In Progress", "Completed"];
+  const priority = priorities.includes(data.priority) ? data.priority : "Medium";
+  const status = statuses.includes(data.status) ? data.status : "Pending";
+  const dueDate = String(data.dueDate || "");
+
+  if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    throw new Error("Invalid due date.");
+  }
+
+  return { name, category, priority, status, dueDate, notes };
+}
+
+// DASHBOARD DATA
+function getDashboardData() {
+  const ss = getDatabase();
+  const sheet = ss.getSheetByName("Tasks");
+  if (!sheet) throw new Error("Tasks sheet not found.");
+
+  const values = sheet.getDataRange().getValues();
+  const tasks = values.slice(1)
+    .filter(row => row[0])
+    .map(row => ({
+      id: String(row[0]),
+      name: String(row[1]),
+      category: String(row[2]),
+      priority: String(row[3]),
+      dueDate: formatDueDate(row[4]),
+      status: String(row[5]),
+      notes: String(row[6] || "")
+    }));
+
+  const today = Utilities.formatDate(new Date(), PCC_CONFIG.timezone, "yyyy-MM-dd");
+  const active = tasks.filter(task => task.status !== "Completed");
+
+  return {
+    version: PCC_CONFIG.version,
+    today,
+    tasks,
+    categories: getCategories(),
+    stats: {
+      total: tasks.length,
+      pending: tasks.filter(t => t.status === "Pending").length,
+      progress: tasks.filter(t => t.status === "In Progress").length,
+      completed: tasks.filter(t => t.status === "Completed").length,
+      overdue: active.filter(t => t.dueDate && t.dueDate < today).length,
+      today: active.filter(t => t.dueDate === today).length
+    }
+  };
+}
+
+// ADD TASK
+function addTask(data) {
+  const task = validateTask(data);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    if (!sheet) throw new Error("Tasks sheet not found.");
+    const id = "TASK-" + Utilities.getUuid().slice(0, 8).toUpperCase();
+    sheet.appendRow([
+      id, task.name, task.category, task.priority,
+      task.dueDate, task.status, task.notes, new Date()
+    ]);
+    logActivity("ADD_TASK", id + " - " + task.name);
+    return { success: true, id };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// EDIT TASK
+function updateTask(taskId, data) {
+  const task = validateTask(data);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        sheet.getRange(i + 1, 2, 1, 6).setValues([[
+          task.name, task.category, task.priority,
+          task.dueDate, task.status, task.notes
+        ]]);
+        logActivity("EDIT_TASK", taskId);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// UPDATE STATUS
+function updateTaskStatus(taskId, newStatus) {
+  const allowed = ["Pending", "In Progress", "Completed"];
+  if (!allowed.includes(newStatus)) throw new Error("Invalid status.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        sheet.getRange(i + 1, 6).setValue(newStatus);
+        logActivity("UPDATE_STATUS", taskId + " - " + newStatus);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// DELETE TASK
+function deleteTask(taskId) {
+  if (!taskId) throw new Error("Task ID required.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        const taskName = String(values[i][1]);
+        sheet.deleteRow(i + 1);
+        logActivity("DELETE_TASK", taskId + " - " + taskName);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ACTIVITY LOG — existing schema: ID, Activity, Details, Timestamp
+function logActivity(activity, details) {
+  const sheet = getDatabase().getSheetByName("Activity_Log");
+  if (!sheet) throw new Error("Activity_Log sheet not found.");
+  sheet.appendRow([Utilities.getUuid(), activity, details, new Date()]);
+}
+
+// PCC v1.2 — READ-ONLY ACTIVITY TIMELINE
+function getActivityTimeline(limit) {
+  const sheet = getDatabase().getSheetByName("Activity_Log");
+  if (!sheet) throw new Error("Activity_Log sheet not found.");
+
+  const maxItems = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  const values = sheet.getDataRange().getValues();
+
+  return values.slice(1)
+    .filter(row => row[0])
+    .reverse()
+    .slice(0, maxItems)
+    .map(row => ({
+      id: String(row[0]),
+      activity: String(row[1] || ""),
+      details: String(row[2] || ""),
+      timestamp: row[3] instanceof Date
+        ? Utilities.formatDate(row[3], PCC_CONFIG.timezone, "dd/MM/yyyy HH:mm:ss")
+        : String(row[3] || "")
+    }));
+}
+
+// PCC v1.2 — SMART DASHBOARD SUMMARY
+function getSmartDashboardData() {
+  const data = getDashboardData();
+  const today = data.today;
+  const activeTasks = data.tasks.filter(task => task.status !== "Completed");
+
+  const upcoming = activeTasks.filter(task =>
+    task.dueDate && task.dueDate > today
+  ).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  const overdue = activeTasks.filter(task =>
+    task.dueDate && task.dueDate < today
+  );
+
+  const highPriority = activeTasks.filter(task => task.priority === "High");
+
+  return {
+    today,
+    version: "1.2",
+    stats: data.stats,
+    categories: data.categories,
+    tasks: data.tasks,
+    insights: {
+      overdue,
+      upcoming: upcoming.slice(0, 5),
+      highPriority,
+      upcomingCount: upcoming.length,
+      highPriorityCount: highPriority.length
+    }
+  };
+}
+
+// WEB APP ENTRY POINT
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile("Index")
+    .setTitle("Personal Command Center")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}

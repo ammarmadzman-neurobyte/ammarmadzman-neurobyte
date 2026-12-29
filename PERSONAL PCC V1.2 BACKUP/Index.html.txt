@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal Command Center</title>
+  <style>
+    :root {
+      --bg:#0b1423; --sidebar:#101d30; --panel:#15243a;
+      --panel2:#1b2d46; --border:#293d58; --text:#edf3fc;
+      --muted:#9aabc2; --blue:#5d9cff; --green:#37c991;
+      --red:#f07179; --yellow:#eab95b;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,Arial,sans-serif;background:var(--bg);color:var(--text)}
+    button,input,select,textarea{font:inherit}
+    button{cursor:pointer}
+    .app{display:flex;min-height:100vh}
+    .sidebar{width:245px;background:var(--sidebar);border-right:1px solid var(--border);padding:25px 16px;flex-shrink:0}
+    .brand{display:flex;align-items:center;gap:11px;padding:0 8px 28px}
+    .brand-icon{width:40px;height:40px;display:grid;place-items:center;background:#25466d;color:#9dc5ff;border-radius:11px;font-size:21px}
+    .brand strong{font-size:13px}.brand small{display:block;color:var(--muted);margin-top:4px;font-size:10px}
+    .nav-label{color:#71849e;font-size:10px;font-weight:bold;letter-spacing:1.3px;padding:12px 10px}
+    .nav-btn{width:100%;border:0;color:var(--muted);background:transparent;padding:12px;text-align:left;border-radius:8px;margin:3px 0;font-size:13px}
+    .nav-btn:hover,.nav-btn.active{background:#203653;color:white}
+    .nav-btn.active{box-shadow:inset 3px 0 var(--blue)}
+    .sidebar-bottom{margin-top:45px;border-top:1px solid var(--border);padding:18px 10px;color:var(--muted);font-size:11px;line-height:1.8}
+    .main{flex:1;min-width:0}
+    .topbar{height:70px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;padding:0 32px;background:#0e1a2b}
+    .topbar-title{font-size:13px;color:var(--muted)}.online{color:var(--green);font-size:11px}
+    .content{max-width:1450px;margin:auto;padding:30px}
+    .page-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:25px}
+    h1{font-size:25px;margin:0 0 7px}h2{font-size:15px;margin:0}
+    .subtitle{font-size:12px;color:var(--muted)}
+    .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:15px;margin-bottom:23px}
+    .stat{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:19px}
+    .stat-label{color:var(--muted);font-size:11px}.stat-value{font-size:29px;font-weight:700;margin-top:12px}
+    .blue{color:var(--blue)}.green{color:var(--green)}.red{color:var(--red)}.yellow{color:var(--yellow)}
+    .panel,.smart-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:22px;margin-bottom:20px;min-width:0}
+    .panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+    .btn{background:#3269ad;border:1px solid #477fca;color:white;padding:10px 15px;border-radius:7px;font-size:12px}
+    .btn:hover{background:#407fca}.btn-secondary{background:var(--panel2);border-color:var(--border)}
+    .form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:13px}
+    .field label{display:block;font-size:11px;color:var(--muted);margin-bottom:7px}
+    input,select,textarea{width:100%;padding:11px 12px;border-radius:7px;background:#0e1b2d;border:1px solid var(--border);color:var(--text);font-size:12px;outline:none}
+    input:focus,select:focus,textarea:focus{border-color:var(--blue)}
+    input::placeholder,textarea::placeholder{color:#71849e}
+    textarea{resize:vertical;min-height:65px}
+    .form-actions{display:flex;gap:9px;margin-top:15px}
+    .toolbar{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:18px}
+    .task{display:flex;align-items:center;gap:15px;padding:15px 12px;border-bottom:1px solid var(--border)}
+    .task:last-child{border-bottom:0}.task-main{flex:1;min-width:0}
+    .task-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+    .task-info{color:var(--muted);font-size:11px;margin-top:6px}
+    .task-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+    .tag{font-size:10px;padding:4px 8px;border-radius:5px;background:#263b57;color:#c9ddf8}
+    .tag.high,.tag.overdue{background:#512832;color:#ffabb1}
+    .tag.medium{background:#4b3d24;color:#f5d28c}.tag.low{background:#203e39;color:#8ee3c1}
+    .task-actions{display:flex;gap:6px;flex-shrink:0}
+    .icon-btn{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:11px}
+    .empty{padding:25px 10px;text-align:center;color:var(--muted);font-size:12px}
+    .hidden{display:none!important}.message{margin-top:12px;font-size:12px;color:var(--green)}.message.error{color:var(--red)}
+    .section-note{color:var(--muted);font-size:12px;line-height:1.8}
+    .modal{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:15px;background:#000a}
+    .modal-box{background:var(--panel);border:1px solid var(--border);border-radius:14px;width:100%;max-width:550px;padding:23px;max-height:90vh;overflow-y:auto}
+    .modal-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+    .close-btn{background:transparent;border:0;color:white;font-size:22px}
+    /* v1.2 SMART DASHBOARD */
+    .smart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:20px}
+    .smart-list{display:flex;flex-direction:column;gap:10px}
+    .smart-item{padding:11px;background:var(--panel2);border:1px solid var(--border);border-radius:8px}
+    .smart-item strong{display:block;font-size:12px;overflow-wrap:anywhere}
+    .smart-item small{display:block;margin-top:5px;color:var(--muted);font-size:11px}
+    .calendar-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+    .calendar-controls{display:flex;gap:6px}
+    .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+    .calendar-day-label{text-align:center;color:var(--muted);font-size:10px;padding:7px 0}
+    .calendar-day{min-height:55px;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:7px 4px;text-align:center;font-size:11px;color:var(--text)}
+    .calendar-day.today{border:1px solid var(--blue);color:var(--blue)}
+    .calendar-day.has-task:after{content:"";display:block;width:5px;height:5px;margin:5px auto 0;background:var(--green);border-radius:50%}
+    .calendar-day.empty-day{background:transparent;border-color:transparent}
+    .progress-track{height:7px;background:#263950;border-radius:10px;overflow:hidden;margin-top:8px}
+    .progress-fill{height:100%;background:var(--blue);border-radius:10px}
+    .timeline-item{border-left:2px solid var(--blue);padding:2px 0 13px 14px;margin-left:5px}
+    .timeline-item strong{font-size:12px}.timeline-item small{display:block;color:var(--muted);margin-top:5px;font-size:10px}
+    @media(max-width:1000px){.stats{grid-template-columns:repeat(3,1fr)}}
+    @media(max-width:700px){
+      .sidebar{width:65px;padding:15px 7px}.brand{justify-content:center;padding:5px 0 25px}
+      .brand-text,.nav-label,.nav-text,.sidebar-bottom{display:none}
+      .nav-btn{text-align:center;padding:13px 4px;font-size:17px}
+      .topbar{padding:0 15px}.content{padding:20px 12px}
+      .stats{grid-template-columns:repeat(2,1fr)}.toolbar,.form-grid{grid-template-columns:1fr}
+      .task{align-items:flex-start;flex-wrap:wrap}.task-actions{width:100%}
+      .task-actions button{flex:1}h1{font-size:21px}.smart-grid{grid-template-columns:1fr}
+      .calendar-day{min-height:43px;padding:5px 2px}
+    }
+    @media(max-width:380px){.sidebar{width:52px}.stat{padding:13px}.stat-value{font-size:23px}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">✦</div>
+      <div class="brand-text"><strong>PERSONAL PCC</strong><small>COMMAND CENTER v1.2</small></div>
+    </div>
+    <div class="nav-label">WORKSPACE</div>
+    <button class="nav-btn active" onclick="showPage('overview',this)">◫ <span class="nav-text">Overview</span></button>
+    <button class="nav-btn" onclick="showPage('tasks',this)">☷ <span class="nav-text">My Tasks</span></button>
+    <div class="nav-label">MANAGEMENT</div>
+    <button class="nav-btn" onclick="showPage('calendar',this)">▦ <span class="nav-text">Calendar</span></button>
+    <button class="nav-btn" onclick="showPage('finance',this)">◈ <span class="nav-text">Finance</span></button>
+    <button class="nav-btn" onclick="showPage('academic',this)">▤ <span class="nav-text">Academic</span></button>
+    <button class="nav-btn" onclick="showPage('business',this)">◉ <span class="nav-text">Business</span></button>
+    <div class="nav-label">SYSTEM</div>
+    <button class="nav-btn" onclick="showPage('settings',this)">⚙ <span class="nav-text">Settings</span></button>
+    <div class="sidebar-bottom">Personal Command Center<br>Version 1.2<br>Powered by Google Apps Script</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar"><div class="topbar-title" id="topTitle">Workspace / Overview</div><div class="online">● Connected</div></header>
+    <main class="content">
+      <section id="overviewPage">
+        <div class="page-heading">
+          <div><h1>Overview</h1><div class="subtitle" id="todayLabel">Your personal dashboard</div></div>
+          <button class="btn" onclick="openAddForm()">+ New Task</button>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><div class="stat-label">TOTAL TASKS</div><div class="stat-value blue" id="total">0</div></div>
+          <div class="stat"><div class="stat-label">PENDING</div><div class="stat-value yellow" id="pending">0</div></div>
+          <div class="stat"><div class="stat-label">IN PROGRESS</div><div class="stat-value blue" id="progress">0</div></div>
+          <div class="stat"><div class="stat-label">COMPLETED</div><div class="stat-value green" id="completed">0</div></div>
+          <div class="stat"><div class="stat-label">OVERDUE</div><div class="stat-value red" id="overdue">0</div></div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading"><h2>🔔 Notification Center</h2><span class="subtitle" id="notificationCount">0 alerts</span></div>
+          <div id="notificationList" class="smart-list"><div class="empty">Loading notifications...</div></div>
+        </section>
+
+        <div class="smart-grid">
+          <section class="smart-card">
+            <div class="calendar-head"><h2>📅 Calendar</h2><div class="calendar-controls">
+              <button class="icon-btn" onclick="changeCalendarMonth(-1)">‹</button>
+              <button class="icon-btn" onclick="changeCalendarMonth(1)">›</button>
+            </div></div>
+            <div id="calendarMonth" class="subtitle" style="margin-bottom:12px"></div>
+            <div id="calendarGrid" class="calendar-grid"></div>
+            <div id="calendarSelected" class="section-note" style="margin-top:12px">Select a date to view its tasks.</div>
+          </section>
+          <section class="smart-card"><div class="panel-heading"><h2>📊 Category Statistics</h2></div><div id="categoryStatistics" class="smart-list"></div></section>
+          <section class="smart-card"><div class="panel-heading"><h2>Upcoming Tasks</h2></div><div id="upcomingTasks" class="smart-list"></div></section>
+          <section class="smart-card"><div class="panel-heading"><h2>High Priority</h2></div><div id="priorityTasks" class="smart-list"></div></section>
+        </div>
+
+        <section class="panel"><div class="panel-heading"><h2>Today's Tasks</h2><span class="subtitle" id="todayCount">0 tasks</span></div><div id="todayTasks" class="empty">Loading...</div></section>
+        <section class="panel"><div class="panel-heading"><h2>Recent Tasks</h2><button class="btn btn-secondary" onclick="showPage('tasks')">View All</button></div><div id="recentTasks" class="empty">Loading...</div></section>
+        <section class="panel"><div class="panel-heading"><h2>◷ Activity Timeline</h2><span class="subtitle">Recent system activities</span></div><div id="activityTimeline" class="smart-list"><div class="empty">Loading activity...</div></div></section>
+      </section>
+
+      <section id="tasksPage" class="hidden">
+        <div class="page-heading"><div><h1>Task Management</h1><div class="subtitle">Manage, search and track your tasks.</div></div><button class="btn" onclick="openAddForm()">+ New Task</button></div>
+        <section class="panel">
+          <div class="toolbar">
+            <input id="search" placeholder="Search tasks..." oninput="renderTasks()">
+            <select id="categoryFilter" onchange="renderTasks()"><option value="All">All Categories</option></select>
+            <select id="priorityFilter" onchange="renderTasks()"><option value="All">All Priorities</option><option>High</option><option>Medium</option><option>Low</option></select>
+          </div>
+          <div id="taskList" class="empty">Loading tasks...</div>
+        </section>
+      </section>
+
+      <section id="placeholderPage" class="hidden">
+        <div class="page-heading"><div><h1 id="placeholderTitle">Module</h1><div class="subtitle">Personal Command Center</div></div></div>
+        <section class="panel"><h2>Module not yet activated</h2><p class="section-note" id="placeholderDescription"></p><p class="section-note">This module will be developed in a future phase. Your existing database remains unchanged.</p></section>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="modal hidden" id="taskModal">
+  <div class="modal-box">
+    <div class="modal-heading"><h2 id="modalTitle">Add New Task</h2><button class="close-btn" onclick="closeModal()">×</button></div>
+    <input type="hidden" id="editId">
+    <div class="form-grid">
+      <div class="field"><label>Task Name *</label><input id="taskName" maxlength="200" placeholder="Enter task name"></div>
+      <div class="field"><label>Category *</label><select id="taskCategory"></select></div>
+      <div class="field"><label>Priority</label><select id="taskPriority"><option>Low</option><option selected>Medium</option><option>High</option></select></div>
+      <div class="field"><label>Due Date</label><input type="date" id="taskDueDate"></div>
+      <div class="field"><label>Status</label><select id="taskStatus"><option>Pending</option><option>In Progress</option><option>Completed</option></select></div>
+    </div>
+    <div class="field" style="margin-top:13px"><label>Notes</label><textarea id="taskNotes" maxlength="2000" placeholder="Additional information..."></textarea></div>
+    <div id="formMessage" class="message"></div>
+    <div class="form-actions"><button class="btn" id="saveButton" onclick="saveTask()">Save Task</button><button class="btn btn-secondary" onclick="closeModal()">Cancel</button></div>
+  </div>
+</div>
+
+<script>
+  let dashboard = {tasks:[],categories:[],stats:{},insights:{}};
+  let calendarYear = new Date().getFullYear();
+  let calendarMonth = new Date().getMonth();
+  let selectedCalendarDate = "";
+  const $ = id => document.getElementById(id);
+
+  const pageNames = {
+    overview:"Overview",tasks:"My Tasks",calendar:"Calendar",
+    finance:"Finance",academic:"Academic",business:"Business",settings:"Settings"
+  };
+
+  function showPage(page,button) {
+    $("overviewPage").classList.add("hidden");
+    $("tasksPage").classList.add("hidden");
+    $("placeholderPage").classList.add("hidden");
+    document.querySelectorAll(".nav-btn").forEach(btn=>btn.classList.remove("active"));
+    if(button) button.classList.add("active");
+
+    if(page==="overview") $("overviewPage").classList.remove("hidden");
+    else if(page==="tasks") {
+      $("tasksPage").classList.remove("hidden");
+      renderTasks();
+    } else {
+      $("placeholderPage").classList.remove("hidden");
+      $("placeholderTitle").textContent=pageNames[page];
+      $("placeholderDescription").textContent =
+        page==="calendar" ? "Calendar widget currently shows task due dates. Google Calendar integration will be developed separately."
+        : page==="finance" ? "Personal finance tracking will be developed in a future phase."
+        : page==="academic" ? "Academic management will be developed in a future phase."
+        : page==="business" ? "Business management will be developed in a future phase."
+        : "System configuration and preferences.";
+    }
+    $("topTitle").textContent="Workspace / "+pageNames[page];
+  }
+
+  function loadDashboard() {
+    $("taskList").textContent="Loading tasks...";
+    google.script.run
+      .withSuccessHandler(data=>{
+        dashboard=data;
+        updateStats();
+        populateCategories();
+        renderTasks();
+        renderOverview();
+        renderNotifications();
+        renderCalendar();
+        renderCategoryStatistics();
+        renderSmartLists();
+        $("todayLabel").textContent="Today: "+data.today+" · Personal Management Dashboard";
+      })
+      .withFailureHandler(showError)
+      .getSmartDashboardData();
+
+    google.script.run
+      .withSuccessHandler(renderActivityTimeline)
+      .withFailureHandler(err=>{
+        $("activityTimeline").textContent="Unable to load activity timeline.";
+        console.error(err);
+      })
+      .getActivityTimeline(10);
+  }
+
+  function updateStats() {
+    const s=dashboard.stats||{};
+    $("total").textContent=s.total??0;
+    $("pending").textContent=s.pending??0;
+    $("progress").textContent=s.progress??0;
+    $("completed").textContent=s.completed??0;
+    $("overdue").textContent=s.overdue??0;
+  }
+
+  function populateCategories() {
+    const filter=$("categoryFilter"),category=$("taskCategory");
+    filter.innerHTML="";category.innerHTML="";
+    addOption(filter,"All","All Categories");
+    addOption(category,"","Select Category");
+    (dashboard.categories||[]).forEach(c=>{addOption(filter,c,c);addOption(category,c,c);});
+  }
+
+  function addOption(select,value,label) {
+    const option=document.createElement("option");
+    option.value=value;option.textContent=label;select.appendChild(option);
+  }
+
+  function renderOverview() {
+    const todayTasks=dashboard.tasks.filter(t=>t.dueDate===dashboard.today&&t.status!=="Completed");
+    $("todayCount").textContent=todayTasks.length+" tasks";
+    renderTaskCollection($("todayTasks"),todayTasks,"No tasks due today.");
+    renderTaskCollection($("recentTasks"),[...dashboard.tasks].reverse().slice(0,5),"No tasks recorded yet.");
+  }
+
+  function renderTasks() {
+    if(!$("taskList")) return;
+    const query=$("search").value.toLowerCase().trim();
+    const category=$("categoryFilter").value;
+    const priority=$("priorityFilter").value;
+    const results=dashboard.tasks.filter(task=>{
+      const matchesText=task.name.toLowerCase().includes(query)||task.notes.toLowerCase().includes(query);
+      return matchesText&&(category==="All"||task.category===category)&&(priority==="All"||task.priority===priority);
+    });
+    renderTaskCollection($("taskList"),results,"No matching tasks found.");
+  }
+
+  function renderTaskCollection(container,tasks,emptyText) {
+    container.innerHTML="";
+    if(!tasks.length){container.className="empty";container.textContent=emptyText;return;}
+    container.className="";
+    tasks.forEach(task=>{
+      const item=document.createElement("div");item.className="task";
+      const main=document.createElement("div");main.className="task-main";
+      const name=document.createElement("div");name.className="task-name";name.textContent=task.name;
+      const info=document.createElement("div");info.className="task-info";
+      info.textContent=task.category+(task.dueDate?" · Due: "+task.dueDate:"");
+      const badges=document.createElement("div");badges.className="task-badges";
+      addTag(badges,task.priority,task.priority.toLowerCase());addTag(badges,task.status,"");
+      if(task.dueDate&&task.dueDate<dashboard.today&&task.status!=="Completed")addTag(badges,"OVERDUE","overdue");
+      main.append(name,info,badges);
+      if(task.notes){const note=document.createElement("div");note.className="task-info";note.textContent=task.notes;main.appendChild(note);}
+      const actions=document.createElement("div");actions.className="task-actions";
+      const status=document.createElement("select");
+      ["Pending","In Progress","Completed"].forEach(value=>{const option=document.createElement("option");option.value=value;option.textContent=value;option.selected=value===task.status;status.appendChild(option);});
+      status.addEventListener("change",()=>changeStatus(task.id,status.value));
+      const edit=document.createElement("button");edit.className="icon-btn";edit.textContent="Edit";edit.onclick=()=>openEditForm(task.id);
+      const remove=document.createElement("button");remove.className="icon-btn";remove.textContent="Delete";remove.onclick=()=>removeTask(task.id);
+      actions.append(status,edit,remove);item.append(main,actions);container.appendChild(item);
+    });
+  }
+
+  function addTag(container,label,style) {
+    const tag=document.createElement("span");tag.className="tag "+style;tag.textContent=label;container.appendChild(tag);
+  }
+
+  function renderNotifications() {
+    const container=$("notificationList"),today=dashboard.today;
+    const active=dashboard.tasks.filter(t=>t.status!=="Completed");
+    const overdue=active.filter(t=>t.dueDate&&t.dueDate<today);
+    const dueToday=active.filter(t=>t.dueDate===today);
+    const alerts=[
+      ...overdue.map(t=>({title:"OVERDUE: "+t.name,detail:"Due: "+t.dueDate})),
+      ...dueToday.map(t=>({title:"DUE TODAY: "+t.name,detail:"Complete this task today."}))
+    ];
+    $("notificationCount").textContent=alerts.length+" alerts";
+    container.innerHTML="";
+    if(!alerts.length){container.textContent="No urgent notifications.";return;}
+    alerts.forEach(alert=>{
+      const item=document.createElement("div");item.className="smart-item";
+      const title=document.createElement("strong");title.textContent=alert.title;
+      const detail=document.createElement("small");detail.textContent=alert.detail;
+      item.append(title,detail);container.appendChild(item);
+    });
+  }
+
+  function changeCalendarMonth(offset) {
+    calendarMonth+=offset;
+    if(calendarMonth>11){calendarMonth=0;calendarYear++;}
+    if(calendarMonth<0){calendarMonth=11;calendarYear--;}
+    selectedCalendarDate="";renderCalendar();
+  }
+
+  function renderCalendar() {
+    const grid=$("calendarGrid");grid.innerHTML="";
+    $("calendarMonth").textContent=new Date(calendarYear,calendarMonth,1).toLocaleDateString("en-MY",{month:"long",year:"numeric"});
+    ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].forEach(day=>{
+      const label=document.createElement("div");label.className="calendar-day-label";label.textContent=day;grid.appendChild(label);
+    });
+    const firstDay=new Date(calendarYear,calendarMonth,1).getDay();
+    const daysInMonth=new Date(calendarYear,calendarMonth+1,0).getDate();
+    for(let i=0;i<firstDay;i++){const blank=document.createElement("div");blank.className="calendar-day empty-day";grid.appendChild(blank);}
+    for(let day=1;day<=daysInMonth;day++){
+      const date=calendarYear+"-"+String(calendarMonth+1).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+      const hasTask=dashboard.tasks.some(t=>t.dueDate===date);
+      const cell=document.createElement("button");cell.type="button";cell.className="calendar-day";
+      if(date===dashboard.today)cell.classList.add("today");
+      if(hasTask)cell.classList.add("has-task");
+      if(date===selectedCalendarDate)cell.style.background="#294d75";
+      cell.textContent=day;
+      cell.addEventListener("click",()=>{selectedCalendarDate=date;renderCalendar();});
+      grid.appendChild(cell);
+    }
+    if(selectedCalendarDate){
+      const selectedTasks=dashboard.tasks.filter(t=>t.dueDate===selectedCalendarDate);
+      $("calendarSelected").textContent=selectedCalendarDate+": "+(selectedTasks.length?selectedTasks.map(t=>t.name).join(", "):"No tasks.");
+    } else $("calendarSelected").textContent="Select a date to view its tasks.";
+  }
+
+  function renderCategoryStatistics() {
+    const container=$("categoryStatistics");container.innerHTML="";
+    const categories=dashboard.categories||[],tasks=dashboard.tasks||[];
+    if(!categories.length){container.textContent="No categories available.";return;}
+    categories.forEach(category=>{
+      const count=tasks.filter(t=>t.category===category).length;
+      const percentage=tasks.length?(count/tasks.length)*100:0;
+      const item=document.createElement("div");item.className="smart-item";
+      const title=document.createElement("strong");title.textContent=category+" ("+count+")";
+      const track=document.createElement("div");track.className="progress-track";
+      const fill=document.createElement("div");fill.className="progress-fill";fill.style.width=percentage+"%";
+      track.appendChild(fill);item.append(title,track);container.appendChild(item);
+    });
+  }
+
+  function renderSmartLists() {
+    const today=dashboard.today;
+    const active=dashboard.tasks.filter(t=>t.status!=="Completed");
+    const upcoming=active.filter(t=>t.dueDate&&t.dueDate>today).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).slice(0,5);
+    const priority=active.filter(t=>t.priority==="High").slice(0,5);
+    renderSmartTaskList($("upcomingTasks"),upcoming,"No upcoming tasks.");
+    renderSmartTaskList($("priorityTasks"),priority,"No high-priority tasks.");
+  }
+
+  function renderSmartTaskList(container,tasks,emptyText) {
+    container.innerHTML="";
+    if(!tasks.length){container.textContent=emptyText;return;}
+    tasks.forEach(task=>{
+      const item=document.createElement("div");item.className="smart-item";
+      const title=document.createElement("strong");title.textContent=task.name;
+      const detail=document.createElement("small");detail.textContent=task.category+" · "+task.priority+" · "+(task.dueDate||"No due date");
+      item.append(title,detail);container.appendChild(item);
+    });
+  }
+
+  function renderActivityTimeline(activities) {
+    const container=$("activityTimeline");container.innerHTML="";
+    if(!activities||!activities.length){container.textContent="No activities recorded yet.";return;}
+    activities.forEach(activity=>{
+      const item=document.createElement("div");item.className="timeline-item";
+      const title=document.createElement("strong");title.textContent=activity.activity;
+      const detail=document.createElement("small");detail.textContent=activity.details;
+      const time=document.createElement("small");time.textContent=activity.timestamp;
+      item.append(title,detail,time);container.appendChild(item);
+    });
+  }
+
+  function openAddForm() {
+    $("modalTitle").textContent="Add New Task";$("editId").value="";
+    $("taskName").value="";$("taskCategory").value="";
+    $("taskPriority").value="Medium";$("taskDueDate").value="";
+    $("taskStatus").value="Pending";$("taskNotes").value="";
+    $("formMessage").textContent="";$("taskModal").classList.remove("hidden");
+  }
+
+  function openEditForm(id) {
+    const task=dashboard.tasks.find(t=>t.id===id);if(!task)return;
+    $("modalTitle").textContent="Edit Task";$("editId").value=task.id;
+    $("taskName").value=task.name;$("taskCategory").value=task.category;
+    $("taskPriority").value=task.priority;$("taskDueDate").value=task.dueDate;
+    $("taskStatus").value=task.status;$("taskNotes").value=task.notes;
+    $("formMessage").textContent="";$("taskModal").classList.remove("hidden");
+  }
+
+  function closeModal(){$("taskModal").classList.add("hidden");}
+
+  function saveTask() {
+    const button=$("saveButton");
+    const data={
+      name:$("taskName").value.trim(),category:$("taskCategory").value,
+      priority:$("taskPriority").value,dueDate:$("taskDueDate").value,
+      status:$("taskStatus").value,notes:$("taskNotes").value.trim()
+    };
+    if(!data.name||!data.category){
+      $("formMessage").textContent="Task name and category are required.";
+      $("formMessage").className="message error";return;
+    }
+    button.disabled=true;button.textContent="Saving...";
+    const editId=$("editId").value;
+    const runner=google.script.run
+      .withSuccessHandler(()=>{
+        button.disabled=false;button.textContent="Save Task";closeModal();loadDashboard();
+      })
+      .withFailureHandler(error=>{
+        button.disabled=false;button.textContent="Save Task";
+        $("formMessage").textContent=error.message||String(error);
+        $("formMessage").className="message error";
+      });
+    if(editId)runner.updateTask(editId,data);else runner.addTask(data);
+  }
+
+  function changeStatus(id,status) {
+    google.script.run.withSuccessHandler(loadDashboard)
+      .withFailureHandler(error=>{showError(error);loadDashboard();})
+      .updateTaskStatus(id,status);
+  }
+
+  function removeTask(id) {
+    const task=dashboard.tasks.find(t=>t.id===id);if(!task)return;
+    if(!confirm('Delete "'+task.name+'" permanently? This action cannot be undone.'))return;
+    google.script.run.withSuccessHandler(loadDashboard)
+      .withFailureHandler(showError).deleteTask(id);
+  }
+
+  function showError(error){alert(error.message||String(error));}
+  loadDashboard();
+</script>
+</body>
+</html>
