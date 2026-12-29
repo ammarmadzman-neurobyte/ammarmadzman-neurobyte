@@ -1,0 +1,2499 @@
+Index.html:
+
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal Command Center</title>
+
+  <style>
+    :root {
+      --bg:#0b1423; --sidebar:#101d30; --panel:#15243a;
+      --panel2:#1b2d46; --border:#293d58; --text:#edf3fc;
+      --muted:#9aabc2; --blue:#5d9cff; --green:#37c991;
+      --red:#f07179; --yellow:#eab95b;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,Arial,sans-serif;background:var(--bg);color:var(--text)}
+    button,input,select,textarea{font:inherit}
+    button{cursor:pointer}
+    .app{display:flex;min-height:100vh}
+    .sidebar{width:245px;background:var(--sidebar);border-right:1px solid var(--border);padding:25px 16px;flex-shrink:0}
+    .brand{display:flex;align-items:center;gap:11px;padding:0 8px 28px}
+    .brand-icon{width:40px;height:40px;display:grid;place-items:center;background:#25466d;color:#9dc5ff;border-radius:11px;font-size:21px}
+    .brand strong{font-size:13px}.brand small{display:block;color:var(--muted);margin-top:4px;font-size:10px}
+    .nav-label{color:#71849e;font-size:10px;font-weight:bold;letter-spacing:1.3px;padding:12px 10px}
+    .nav-btn{width:100%;border:0;color:var(--muted);background:transparent;padding:12px;text-align:left;border-radius:8px;margin:3px 0;font-size:13px}
+    .nav-btn:hover,.nav-btn.active{background:#203653;color:white}
+    .nav-btn.active{box-shadow:inset 3px 0 var(--blue)}
+    .sidebar-bottom{margin-top:45px;border-top:1px solid var(--border);padding:18px 10px;color:var(--muted);font-size:11px;line-height:1.8}
+    .main{flex:1;min-width:0}
+    .topbar{height:70px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;padding:0 32px;background:#0e1a2b}
+    .topbar-title{font-size:13px;color:var(--muted)}.online{color:var(--green);font-size:11px}
+    .content{max-width:1450px;margin:auto;padding:30px}
+    .page-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:25px}
+    h1{font-size:25px;margin:0 0 7px}h2{font-size:15px;margin:0}
+    .subtitle{font-size:12px;color:var(--muted)}
+    .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:15px;margin-bottom:23px}
+    .stat{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:19px}
+    .stat-label{color:var(--muted);font-size:11px}.stat-value{font-size:29px;font-weight:700;margin-top:12px}
+    .blue{color:var(--blue)}.green{color:var(--green)}.red{color:var(--red)}.yellow{color:var(--yellow)}
+    .panel,.smart-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:22px;margin-bottom:20px;min-width:0}
+    .panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+    .btn{background:#3269ad;border:1px solid #477fca;color:white;padding:10px 15px;border-radius:7px;font-size:12px}
+    .btn:hover{background:#407fca}.btn-secondary{background:var(--panel2);border-color:var(--border)}
+    .btn-danger{background:#642d39;border-color:#8a3e4c}
+    .form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:13px}
+    .field label{display:block;font-size:11px;color:var(--muted);margin-bottom:7px}
+    input,select,textarea{width:100%;padding:11px 12px;border-radius:7px;background:#0e1b2d;border:1px solid var(--border);color:var(--text);font-size:12px;outline:none}
+    input:focus,select:focus,textarea:focus{border-color:var(--blue)}
+    input::placeholder,textarea::placeholder{color:#71849e}
+    textarea{resize:vertical;min-height:65px}
+    .form-actions{display:flex;gap:9px;margin-top:15px}
+    .toolbar{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:18px}
+    .task{display:flex;align-items:center;gap:15px;padding:15px 12px;border-bottom:1px solid var(--border)}
+    .task:last-child{border-bottom:0}.task-main{flex:1;min-width:0}
+    .task-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+    .task-info{color:var(--muted);font-size:11px;margin-top:6px}
+    .task-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+    .tag{font-size:10px;padding:4px 8px;border-radius:5px;background:#263b57;color:#c9ddf8}
+    .tag.high,.tag.overdue{background:#512832;color:#ffabb1}
+    .tag.medium{background:#4b3d24;color:#f5d28c}.tag.low{background:#203e39;color:#8ee3c1}
+    .task-actions{display:flex;gap:6px;flex-shrink:0}
+    .icon-btn{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:11px}
+    .empty{padding:25px 10px;text-align:center;color:var(--muted);font-size:12px}
+    .hidden{display:none!important}.message{margin-top:12px;font-size:12px;color:var(--green)}.message.error{color:var(--red)}
+    .section-note{color:var(--muted);font-size:12px;line-height:1.8}
+    .modal{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:15px;background:#000a}
+    .modal-box{background:var(--panel);border:1px solid var(--border);border-radius:14px;width:100%;max-width:550px;padding:23px;max-height:90vh;overflow-y:auto}
+    .modal-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+    .close-btn{background:transparent;border:0;color:white;font-size:22px}
+    .smart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:20px}
+    .smart-list{display:flex;flex-direction:column;gap:10px}
+    .smart-item{padding:11px;background:var(--panel2);border:1px solid var(--border);border-radius:8px}
+    .smart-item strong{display:block;font-size:12px;overflow-wrap:anywhere}
+    .smart-item small{display:block;margin-top:5px;color:var(--muted);font-size:11px}
+    .calendar-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+    .calendar-controls{display:flex;gap:6px}
+    .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+    .calendar-day-label{text-align:center;color:var(--muted);font-size:10px;padding:7px 0}
+    .calendar-day{min-height:55px;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:7px 4px;text-align:center;font-size:11px;color:var(--text)}
+    .calendar-day.today{border:1px solid var(--blue);color:var(--blue)}
+    .calendar-day.has-task:after{content:"";display:block;width:5px;height:5px;margin:5px auto 0;background:var(--green);border-radius:50%}
+    /* OVERVIEW CALENDAR EVENT INDICATOR */
+.calendar-day.has-event:before{
+  content:"";
+  display:inline-block;
+  width:5px;
+  height:5px;
+  margin:0 3px 0 0;
+  background:var(--yellow);
+  border-radius:50%;
+}
+    .calendar-day.selected{background:#294d75;border-color:var(--blue)}
+    .calendar-day.empty-day{background:transparent;border-color:transparent}
+    .progress-track{height:7px;background:#263950;border-radius:10px;overflow:hidden;margin-top:8px}
+    .progress-fill{height:100%;background:var(--blue);border-radius:10px}
+    .timeline-item{border-left:2px solid var(--blue);padding:2px 0 13px 14px;margin-left:5px}
+    .timeline-item strong{font-size:12px}.timeline-item small{display:block;color:var(--muted);margin-top:5px;font-size:10px}
+
+    /* SETTINGS */
+    .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+    .setting-card{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:15px;min-width:0}
+    .setting-card label{display:block;color:var(--muted);font-size:11px;margin-bottom:8px}
+    .setting-card input{margin-bottom:9px}
+    .setting-key{font-size:11px;color:var(--blue);font-weight:bold;margin-bottom:9px;overflow-wrap:anywhere}
+    .setting-actions{display:flex;gap:7px;flex-wrap:wrap}
+    .setting-actions button{flex:1}
+    .settings-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+    .settings-status{color:var(--muted);font-size:11px}
+    .core-label{display:inline-block;font-size:10px;color:#f5d28c;background:#4b3d24;padding:4px 7px;border-radius:5px;margin-bottom:9px}
+
+    /* CALENDAR MANAGEMENT */
+    .calendar-layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:18px}
+    .calendar-management-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+    .management-day{min-height:75px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:8px 5px;color:var(--text);text-align:left;font-size:12px}
+    .management-day:hover{border-color:var(--blue)}
+    .management-day.today{border-color:var(--blue)}
+    .management-day.selected{background:#294d75;border-color:var(--blue)}
+    .management-day.other-month{opacity:.3}
+    .day-number{display:block;font-weight:600}
+    .event-dot{display:inline-block;width:5px;height:5px;background:var(--green);border-radius:50%;margin:7px 2px 0 0}
+    .event-card{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:13px;margin-bottom:10px}
+    .event-card-title{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+    .event-card-info{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.7}
+    .event-card-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px;align-items:center}
+    .event-card-actions select{width:auto;min-width:125px;flex:1}
+    .status-planned{background:#263b57;color:#c9ddf8}
+    .status-completed{background:#203e39;color:#8ee3c1}
+    .status-cancelled{background:#512832;color:#ffabb1}
+    .calendar-section-title{font-size:13px;margin-bottom:12px}
+    .calendar-empty{padding:18px 8px;text-align:center;color:var(--muted);font-size:12px}
+    .calendar-loading{color:var(--muted);font-size:12px;padding:15px}
+    @media(max-width:1000px){.stats{grid-template-columns:repeat(3,1fr)}}
+    @media(max-width:850px){.calendar-layout{grid-template-columns:1fr}}
+    @media(max-width:700px){
+      .sidebar{width:65px;padding:15px 7px}.brand{justify-content:center;padding:5px 0 25px}
+      .brand-text,.nav-label,.nav-text,.sidebar-bottom{display:none}
+      .nav-btn{text-align:center;padding:13px 4px;font-size:17px}
+      .topbar{padding:0 15px}.content{padding:20px 12px}
+      .stats{grid-template-columns:repeat(2,1fr)}.toolbar,.form-grid{grid-template-columns:1fr}
+      .task{align-items:flex-start;flex-wrap:wrap}.task-actions{width:100%}
+      .task-actions button{flex:1}h1{font-size:21px}.smart-grid{grid-template-columns:1fr}
+      .calendar-day{min-height:43px;padding:5px 2px}
+      .management-day{min-height:55px;padding:5px 3px}
+      .settings-grid{grid-template-columns:1fr}
+    }
+    @media(max-width:380px){.sidebar{width:52px}.stat{padding:13px}.stat-value{font-size:23px}}
+  </style>
+</head>
+
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">✦</div>
+      <div class="brand-text"><strong>PERSONAL PCC</strong><small>COMMAND CENTER v1.3</small></div>
+    </div>
+    <div class="nav-label">WORKSPACE</div>
+    <button class="nav-btn active" onclick="showPage('overview',this)">◫ <span class="nav-text">Overview</span></button>
+    <button class="nav-btn" onclick="showPage('tasks',this)">☷ <span class="nav-text">My Tasks</span></button>
+    <div class="nav-label">MANAGEMENT</div>
+    <button class="nav-btn" onclick="showPage('calendar',this)">▦ <span class="nav-text">Calendar</span></button>
+    <button class="nav-btn" onclick="showPage('finance',this)">◈ <span class="nav-text">Finance</span></button>
+    <button class="nav-btn" onclick="showPage('academic',this)">▤ <span class="nav-text">Academic</span></button>
+    <button class="nav-btn" onclick="showPage('business',this)">◉ <span class="nav-text">Business</span></button>
+    <div class="nav-label">SYSTEM</div>
+    <button class="nav-btn" onclick="showPage('settings',this)">⚙ <span class="nav-text">Settings</span></button>
+    <div class="sidebar-bottom">Personal Command Center<br>Version 1.3<br>Powered by Google Apps Script</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-title" id="topTitle">Workspace / Overview</div>
+      <div class="online">● Connected</div>
+    </header>
+
+    <main class="content">
+      <!-- OVERVIEW -->
+      <section id="overviewPage">
+        <div class="page-heading">
+          <div><h1>Overview</h1><div class="subtitle" id="todayLabel">Your personal dashboard</div></div>
+          <button class="btn" onclick="openAddForm()">+ New Task</button>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><div class="stat-label">TOTAL TASKS</div><div class="stat-value blue" id="total">0</div></div>
+          <div class="stat"><div class="stat-label">PENDING</div><div class="stat-value yellow" id="pending">0</div></div>
+          <div class="stat"><div class="stat-label">IN PROGRESS</div><div class="stat-value blue" id="progress">0</div></div>
+          <div class="stat"><div class="stat-label">COMPLETED</div><div class="stat-value green" id="completed">0</div></div>
+          <div class="stat"><div class="stat-label">OVERDUE</div><div class="stat-value red" id="overdue">0</div></div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading"><h2>🔔 Notification Center</h2><span class="subtitle" id="notificationCount">0 alerts</span></div>
+          <div id="notificationList" class="smart-list"><div class="empty">Loading notifications...</div></div>
+        </section>
+
+        <div class="smart-grid">
+          <section class="smart-card">
+            <div class="calendar-head">
+              <h2>📅 Task Calendar</h2>
+              <div class="calendar-controls">
+                <button class="icon-btn" onclick="changeCalendarMonth(-1)">‹</button>
+                <button class="icon-btn" onclick="changeCalendarMonth(1)">›</button>
+              </div>
+            </div>
+            <div id="calendarMonth" class="subtitle" style="margin-bottom:12px"></div>
+            <div id="calendarGrid" class="calendar-grid"></div>
+            <div id="calendarSelected" class="section-note" style="margin-top:12px">Select a date to view its tasks.</div>
+          </section>
+          <section class="smart-card"><div class="panel-heading"><h2>📊 Category Statistics</h2></div><div id="categoryStatistics" class="smart-list"></div></section>
+          <section class="smart-card"><div class="panel-heading"><h2>Upcoming Tasks</h2></div><div id="upcomingTasks" class="smart-list"></div></section>
+          <section class="smart-card"><div class="panel-heading"><h2>High Priority</h2></div><div id="priorityTasks" class="smart-list"></div></section>
+        </div>
+
+        <section class="panel"><div class="panel-heading"><h2>Today's Tasks</h2><span class="subtitle" id="todayCount">0 tasks</span></div><div id="todayTasks" class="empty">Loading...</div></section>
+        <section class="panel"><div class="panel-heading"><h2>Recent Tasks</h2><button class="btn btn-secondary" onclick="showPage('tasks')">View All</button></div><div id="recentTasks" class="empty">Loading...</div></section>
+        <section class="panel"><div class="panel-heading"><h2>◷ Activity Timeline</h2><span class="subtitle">Recent system activities</span></div><div id="activityTimeline" class="smart-list"><div class="empty">Loading activity...</div></div></section>
+      </section>
+
+      <!-- TASKS -->
+      <section id="tasksPage" class="hidden">
+        <div class="page-heading">
+          <div><h1>Task Management</h1><div class="subtitle">Manage, search and track your tasks.</div></div>
+          <button class="btn" onclick="openAddForm()">+ New Task</button>
+        </div>
+        <section class="panel">
+          <div class="toolbar">
+            <input id="search" placeholder="Search tasks..." oninput="renderTasks()">
+            <select id="categoryFilter" onchange="renderTasks()"><option value="All">All Categories</option></select>
+            <select id="priorityFilter" onchange="renderTasks()"><option value="All">All Priorities</option><option>High</option><option>Medium</option><option>Low</option></select>
+          </div>
+          <div id="taskList" class="empty">Loading tasks...</div>
+        </section>
+      </section>
+
+      <!-- CALENDAR MANAGEMENT -->
+      <section id="calendarPage" class="hidden">
+        <div class="page-heading">
+          <div>
+            <h1>Calendar Management</h1>
+            <div class="subtitle">Manage events, schedules and important dates.</div>
+          </div>
+          <button class="btn" onclick="openCalendarAddForm()">+ Add Event</button>
+        </div>
+
+        <div class="calendar-layout">
+          <section class="panel">
+            <div class="calendar-head">
+              <div>
+                <h2 id="managementCalendarMonth">Calendar</h2>
+                <div class="subtitle" style="margin-top:6px">Select a date to view its events.</div>
+              </div>
+              <div class="calendar-controls">
+                <button class="icon-btn" onclick="changeManagementMonth(-1)">‹</button>
+                <button class="icon-btn" onclick="goToManagementToday()">Today</button>
+                <button class="icon-btn" onclick="changeManagementMonth(1)">›</button>
+              </div>
+            </div>
+            <div id="managementCalendarGrid" class="calendar-management-grid">
+              <div class="calendar-loading">Loading calendar...</div>
+            </div>
+            <div class="section-note" style="margin-top:15px">
+              <span style="color:var(--green)">●</span> Date with events
+              &nbsp; <span style="color:var(--blue)">●</span> Today
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <div>
+                <h2 id="selectedDateTitle">Selected Date</h2>
+                <div class="subtitle" id="selectedDateSubtitle">Events for selected date</div>
+              </div>
+              <button class="icon-btn" onclick="openCalendarAddForm()">+</button>
+            </div>
+            <div id="selectedDateEvents">
+              <div class="calendar-loading">Loading events...</div>
+            </div>
+          </section>
+        </div>
+
+        <div class="smart-grid">
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Today's Events</h2>
+              <span class="subtitle" id="todayEventsCount">0 events</span>
+            </div>
+            <div id="todayEventsList"><div class="calendar-empty">Loading...</div></div>
+          </section>
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Upcoming Events</h2>
+              <span class="subtitle">Next scheduled events</span>
+            </div>
+            <div id="upcomingEventsList"><div class="calendar-empty">Loading...</div></div>
+          </section>
+        </div>
+        <div id="calendarPageMessage" class="settings-status"></div>
+      </section>
+
+      <!-- PLACEHOLDER MODULES -->
+      <section id="placeholderPage" class="hidden">
+        <div class="page-heading">
+          <div><h1 id="placeholderTitle">Module</h1><div class="subtitle">Personal Command Center</div></div>
+        </div>
+        <section class="panel">
+          <h2>Module not yet activated</h2>
+          <p class="section-note" id="placeholderDescription"></p>
+          <p class="section-note">This module will be developed in a future phase. Your existing database remains unchanged.</p>
+        </section>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="settingsPage" class="hidden">
+        <div class="page-heading">
+          <div><h1>Settings Management</h1><div class="subtitle">Advanced system configuration and preferences.</div></div>
+          <button class="btn btn-secondary" onclick="loadSettings()">↻ Refresh</button>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><div class="stat-label">APP VERSION</div><div class="stat-value blue" id="settingsAppVersion">1.3</div></div>
+          <div class="stat"><div class="stat-label">TOTAL SETTINGS</div><div class="stat-value green" id="settingsTotal">0</div></div>
+          <div class="stat"><div class="stat-label">CORE SETTINGS</div><div class="stat-value yellow">6</div></div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div><h2>System Profile</h2><div class="subtitle">Core configuration settings</div></div>
+          </div>
+          <div id="coreSettings" class="settings-grid"><div class="empty">Loading settings...</div></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div><h2>Configuration Manager</h2><div class="subtitle">Manage additional system settings</div></div>
+          </div>
+          <div class="settings-toolbar">
+            <div class="settings-status" id="settingsMessage">Ready.</div>
+            <button class="btn" onclick="openNewSetting()">+ Add Setting</button>
+          </div>
+          <div id="customSettings" class="settings-grid" style="margin-top:18px">
+            <div class="empty">Loading settings...</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Security & Change Protection</h2>
+          <p class="section-note">
+            Core settings require confirmation before changes.
+            Core settings cannot be deleted. Every successful setting change is recorded
+            in the Activity Timeline.
+          </p>
+        </section>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- TASK MODAL -->
+<div class="modal hidden" id="taskModal">
+  <div class="modal-box">
+    <div class="modal-heading"><h2 id="modalTitle">Add New Task</h2><button class="close-btn" onclick="closeModal()">×</button></div>
+    <input type="hidden" id="editId">
+    <div class="form-grid">
+      <div class="field"><label>Task Name *</label><input id="taskName" maxlength="200" placeholder="Enter task name"></div>
+      <div class="field"><label>Category *</label><select id="taskCategory"></select></div>
+      <div class="field"><label>Priority</label><select id="taskPriority"><option>Low</option><option selected>Medium</option><option>High</option></select></div>
+      <div class="field"><label>Due Date</label><input type="date" id="taskDueDate"></div>
+      <div class="field"><label>Status</label><select id="taskStatus"><option>Pending</option><option>In Progress</option><option>Completed</option></select></div>
+    </div>
+    <div class="field" style="margin-top:13px"><label>Notes</label><textarea id="taskNotes" maxlength="2000" placeholder="Additional information..."></textarea></div>
+    <div id="formMessage" class="message"></div>
+    <div class="form-actions">
+      <button class="btn" id="saveButton" onclick="saveTask()">Save Task</button>
+      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- CALENDAR EVENT MODAL -->
+<div class="modal hidden" id="calendarEventModal">
+  <div class="modal-box">
+    <div class="modal-heading">
+      <h2 id="calendarModalTitle">Add New Event</h2>
+      <button class="close-btn" onclick="closeCalendarModal()">×</button>
+    </div>
+    <input type="hidden" id="calendarEditId">
+
+    <div class="field">
+      <label>Event Title *</label>
+      <input id="eventTitle" maxlength="200" placeholder="Enter event title">
+    </div>
+
+    <div class="form-grid" style="margin-top:13px">
+      <div class="field">
+        <label>Category *</label>
+        <select id="eventCategory"></select>
+      </div>
+      <div class="field">
+        <label>Status</label>
+        <select id="eventStatus">
+          <option>Planned</option>
+          <option>Completed</option>
+          <option>Cancelled</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Start Date & Time *</label>
+        <input type="datetime-local" id="eventStart">
+      </div>
+      <div class="field">
+        <label>End Date & Time *</label>
+        <input type="datetime-local" id="eventEnd">
+      </div>
+    </div>
+
+    <div class="field" style="margin-top:13px">
+      <label>Location</label>
+      <input id="eventLocation" maxlength="200" placeholder="Enter location (optional)">
+    </div>
+    <div class="field" style="margin-top:13px">
+      <label>Notes</label>
+      <textarea id="eventNotes" maxlength="2000" placeholder="Additional information..."></textarea>
+    </div>
+
+    <div id="calendarFormMessage" class="message"></div>
+    <div class="form-actions">
+      <button class="btn" id="saveEventButton" onclick="saveCalendarEvent()">Save Event</button>
+      <button class="btn btn-secondary" onclick="closeCalendarModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let dashboard = {tasks:[],categories:[],stats:{},insights:{}};
+  let calendarYear = new Date().getFullYear();
+  let calendarMonth = new Date().getMonth();
+  let selectedCalendarDate = "";
+  const $ = id => document.getElementById(id);
+
+  let settingsCache = [];
+  const CORE_SETTING_KEYS = ["SYSTEM_NAME","VERSION","TIMEZONE","CURRENCY","OWNER","STATUS"];
+
+  /* CALENDAR FRONTEND STATE */
+  let calendarEvents = [];
+  let calendarCategories = ["Class","Personal","Study","Business","Others"];
+  let calendarStatuses = ["Planned","Completed","Cancelled"];
+  let managementYear = new Date().getFullYear();
+  let managementMonth = new Date().getMonth();
+  let selectedManagementDate = getLocalDateString(new Date());
+
+  const pageNames = {
+    overview:"Overview",tasks:"My Tasks",calendar:"Calendar",
+    finance:"Finance",academic:"Academic",business:"Business",settings:"Settings"
+  };
+
+  function showPage(page,button) {
+    ["overviewPage","tasksPage","calendarPage","placeholderPage","settingsPage"]
+      .forEach(id=>$(id).classList.add("hidden"));
+
+    document.querySelectorAll(".nav-btn").forEach(btn=>btn.classList.remove("active"));
+    if(button) button.classList.add("active");
+
+    if(page==="overview") {
+      $("overviewPage").classList.remove("hidden");
+    } else if(page==="tasks") {
+      $("tasksPage").classList.remove("hidden");
+      renderTasks();
+    } else if(page==="calendar") {
+      $("calendarPage").classList.remove("hidden");
+      loadCalendar();
+    } else if(page==="settings") {
+      $("settingsPage").classList.remove("hidden");
+      loadSettings();
+    } else {
+      $("placeholderPage").classList.remove("hidden");
+      $("placeholderTitle").textContent=pageNames[page];
+      $("placeholderDescription").textContent =
+        page==="finance" ? "Personal finance tracking will be developed in a future phase."
+        : page==="academic" ? "Academic management will be developed in a future phase."
+        : page==="business" ? "Business management will be developed in a future phase."
+        : "System configuration and preferences.";
+    }
+
+    $("topTitle").textContent="Workspace / "+pageNames[page];
+  }
+
+  /* ==========================================
+     SETTINGS MANAGEMENT
+  ========================================== */
+
+  function loadSettings() {
+    $("settingsMessage").textContent = "Loading settings...";
+    google.script.run
+      .withSuccessHandler(data => {
+        settingsCache = data.settings || [];
+        $("settingsAppVersion").textContent = data.appVersion || "1.3";
+        $("settingsTotal").textContent = data.total || 0;
+        renderCoreSettings();
+        renderCustomSettings();
+        $("settingsMessage").textContent = "Settings loaded successfully.";
+      })
+      .withFailureHandler(error => {
+        $("settingsMessage").textContent = error.message || String(error);
+      })
+      .getSettingsData();
+  }
+
+  function renderCoreSettings() {
+    const container = $("coreSettings");
+    container.innerHTML = "";
+    const coreSettings = settingsCache.filter(item => item.core);
+
+    coreSettings.forEach(setting => {
+      const card = document.createElement("div");
+      card.className = "setting-card";
+
+      const key = document.createElement("div");
+      key.className = "setting-key";
+      key.textContent = setting.key;
+
+      const badge = document.createElement("div");
+      badge.className = "core-label";
+      badge.textContent = "CORE SETTING";
+
+      const label = document.createElement("label");
+      label.textContent = "Current value";
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = setting.value;
+      input.maxLength = 500;
+
+      const actions = document.createElement("div");
+      actions.className = "setting-actions";
+
+      const save = document.createElement("button");
+      save.className = "btn";
+      save.textContent = "Update";
+      save.onclick = () => updateSetting(setting.key, input.value, true);
+
+      actions.appendChild(save);
+      card.append(key, badge, label, input, actions);
+      container.appendChild(card);
+    });
+  }
+
+  function renderCustomSettings() {
+    const container = $("customSettings");
+    container.innerHTML = "";
+    const customSettings = settingsCache.filter(item => !item.core);
+
+    if (!customSettings.length) {
+      container.className = "empty";
+      container.textContent = "No additional settings yet.";
+      return;
+    }
+
+    container.className = "settings-grid";
+    customSettings.forEach(setting => {
+      const card = document.createElement("div");
+      card.className = "setting-card";
+
+      const key = document.createElement("div");
+      key.className = "setting-key";
+      key.textContent = setting.key;
+
+      const label = document.createElement("label");
+      label.textContent = "Setting value";
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = setting.value;
+      input.maxLength = 500;
+
+      const actions = document.createElement("div");
+      actions.className = "setting-actions";
+
+      const save = document.createElement("button");
+      save.className = "btn";
+      save.textContent = "Update";
+      save.onclick = () => updateSetting(setting.key, input.value, false);
+
+      const remove = document.createElement("button");
+      remove.className = "btn btn-secondary";
+      remove.textContent = "Delete";
+      remove.onclick = () => removeSetting(setting.key);
+
+      actions.append(save, remove);
+      card.append(key, label, input, actions);
+      container.appendChild(card);
+    });
+  }
+
+  function updateSetting(key, value, isCore) {
+    const message =
+      "Confirm changing setting: " + key +
+      "\n\nNew value: " + value +
+      (isCore ? "\n\nThis is a core system setting. Changing it may affect system behaviour." : "");
+
+    if (!confirm(message)) return;
+
+    $("settingsMessage").textContent = "Saving " + key + "...";
+    google.script.run
+      .withSuccessHandler(result => {
+        $("settingsMessage").textContent = "Successfully saved: " + result.key;
+        loadSettings();
+        loadDashboard();
+      })
+      .withFailureHandler(error => {
+        $("settingsMessage").textContent = "Error: " + (error.message || String(error));
+        alert(error.message || String(error));
+      })
+      .saveSetting(key, value, true);
+  }
+
+  function openNewSetting() {
+    const key = prompt("Enter a new setting key.\nExample: BACKUP_ENABLED");
+    if (key === null) return;
+    const value = prompt("Enter the setting value:");
+    if (value === null) return;
+
+    if (!key.trim() || !value.trim()) {
+      alert("Both setting key and value are required.");
+      return;
+    }
+    if (!confirm("Add this configuration?\n\n" + key.toUpperCase() + " = " + value)) return;
+
+    $("settingsMessage").textContent = "Adding setting...";
+    google.script.run
+      .withSuccessHandler(result => {
+        $("settingsMessage").textContent = "Successfully added: " + result.key;
+        loadSettings();
+      })
+      .withFailureHandler(error => {
+        $("settingsMessage").textContent = "Error: " + (error.message || String(error));
+        alert(error.message || String(error));
+      })
+      .saveSetting(key, value, true);
+  }
+
+  function removeSetting(key) {
+    if (!confirm("Delete custom setting " + key + "?\n\nThis action cannot be undone.")) return;
+    $("settingsMessage").textContent = "Deleting " + key + "...";
+
+    google.script.run
+      .withSuccessHandler(() => {
+        $("settingsMessage").textContent = "Setting deleted: " + key;
+        loadSettings();
+      })
+      .withFailureHandler(error => {
+        $("settingsMessage").textContent = "Error: " + (error.message || String(error));
+        alert(error.message || String(error));
+      })
+      .deleteSetting(key, true);
+  }
+
+  /* ==========================================
+     TASK DASHBOARD
+  ========================================== */
+
+  function loadDashboard() {
+    $("taskList").textContent="Loading tasks...";
+    google.script.run
+      .withSuccessHandler(data=>{
+        dashboard=data;
+        updateStats();
+        populateCategories();
+        renderTasks();
+        renderOverview();
+        renderNotifications();
+        renderCalendar();
+        renderCategoryStatistics();
+        renderSmartLists();
+        $("todayLabel").textContent="Today: "+data.today+" · Personal Management Dashboard";
+      })
+      .withFailureHandler(showError)
+      .getSmartDashboardData();
+
+    google.script.run
+      .withSuccessHandler(renderActivityTimeline)
+      .withFailureHandler(err=>{
+        $("activityTimeline").textContent="Unable to load activity timeline.";
+        console.error(err);
+      })
+      .getActivityTimeline(10);
+  }
+
+  function updateStats() {
+    const s=dashboard.stats||{};
+    $("total").textContent=s.total??0;
+    $("pending").textContent=s.pending??0;
+    $("progress").textContent=s.progress??0;
+    $("completed").textContent=s.completed??0;
+    $("overdue").textContent=s.overdue??0;
+  }
+
+  function populateCategories() {
+    const filter=$("categoryFilter"),category=$("taskCategory");
+    filter.innerHTML="";
+    category.innerHTML="";
+    addOption(filter,"All","All Categories");
+    addOption(category,"","Select Category");
+    (dashboard.categories||[]).forEach(c=>{
+      addOption(filter,c,c);
+      addOption(category,c,c);
+    });
+  }
+
+  function addOption(select,value,label) {
+    const option=document.createElement("option");
+    option.value=value;
+    option.textContent=label;
+    select.appendChild(option);
+  }
+
+  function renderOverview() {
+    const todayTasks=dashboard.tasks.filter(t=>t.dueDate===dashboard.today&&t.status!=="Completed");
+    $("todayCount").textContent=todayTasks.length+" tasks";
+    renderTaskCollection($("todayTasks"),todayTasks,"No tasks due today.");
+    renderTaskCollection($("recentTasks"),[...dashboard.tasks].reverse().slice(0,5),"No tasks recorded yet.");
+  }
+
+  function renderTasks() {
+    if(!$("taskList")) return;
+    const query=$("search").value.toLowerCase().trim();
+    const category=$("categoryFilter").value;
+    const priority=$("priorityFilter").value;
+    const results=dashboard.tasks.filter(task=>{
+      const matchesText=task.name.toLowerCase().includes(query)||task.notes.toLowerCase().includes(query);
+      return matchesText&&(category==="All"||task.category===category)&&(priority==="All"||task.priority===priority);
+    });
+    renderTaskCollection($("taskList"),results,"No matching tasks found.");
+  }
+
+  function renderTaskCollection(container,tasks,emptyText) {
+    container.innerHTML="";
+    if(!tasks.length){container.className="empty";container.textContent=emptyText;return;}
+    container.className="";
+    tasks.forEach(task=>{
+      const item=document.createElement("div");item.className="task";
+      const main=document.createElement("div");main.className="task-main";
+      const name=document.createElement("div");name.className="task-name";name.textContent=task.name;
+      const info=document.createElement("div");info.className="task-info";
+      info.textContent=task.category+(task.dueDate?" · Due: "+task.dueDate:"");
+      const badges=document.createElement("div");badges.className="task-badges";
+      addTag(badges,task.priority,task.priority.toLowerCase());
+      addTag(badges,task.status,"");
+      if(task.dueDate&&task.dueDate<dashboard.today&&task.status!=="Completed")addTag(badges,"OVERDUE","overdue");
+      main.append(name,info,badges);
+      if(task.notes){
+        const note=document.createElement("div");
+        note.className="task-info";
+        note.textContent=task.notes;
+        main.appendChild(note);
+      }
+      const actions=document.createElement("div");actions.className="task-actions";
+      const status=document.createElement("select");
+      ["Pending","In Progress","Completed"].forEach(value=>{
+        const option=document.createElement("option");
+        option.value=value;option.textContent=value;option.selected=value===task.status;
+        status.appendChild(option);
+      });
+      status.addEventListener("change",()=>changeStatus(task.id,status.value));
+      const edit=document.createElement("button");edit.className="icon-btn";edit.textContent="Edit";edit.onclick=()=>openEditForm(task.id);
+      const remove=document.createElement("button");remove.className="icon-btn";remove.textContent="Delete";remove.onclick=()=>removeTask(task.id);
+      actions.append(status,edit,remove);
+      item.append(main,actions);
+      container.appendChild(item);
+    });
+  }
+
+  function addTag(container,label,style) {
+    const tag=document.createElement("span");
+    tag.className="tag "+style;
+    tag.textContent=label;
+    container.appendChild(tag);
+  }
+
+  function renderNotifications() {
+    const container=$("notificationList"),today=dashboard.today;
+    const active=dashboard.tasks.filter(t=>t.status!=="Completed");
+    const overdue=active.filter(t=>t.dueDate&&t.dueDate<today);
+    const dueToday=active.filter(t=>t.dueDate===today);
+    const alerts=[
+      ...overdue.map(t=>({title:"OVERDUE: "+t.name,detail:"Due: "+t.dueDate})),
+      ...dueToday.map(t=>({title:"DUE TODAY: "+t.name,detail:"Complete this task today."}))
+    ];
+    $("notificationCount").textContent=alerts.length+" alerts";
+    container.innerHTML="";
+    if(!alerts.length){container.textContent="No urgent notifications.";return;}
+    alerts.forEach(alert=>{
+      const item=document.createElement("div");item.className="smart-item";
+      const title=document.createElement("strong");title.textContent=alert.title;
+      const detail=document.createElement("small");detail.textContent=alert.detail;
+      item.append(title,detail);container.appendChild(item);
+    });
+  }
+
+  function changeCalendarMonth(offset) {
+    calendarMonth+=offset;
+    if(calendarMonth>11){calendarMonth=0;calendarYear++;}
+    if(calendarMonth<0){calendarMonth=11;calendarYear--;}
+    selectedCalendarDate="";
+    renderCalendar();
+  }
+
+  
+function renderCalendar() {
+  const grid = $("calendarGrid");
+  if (!grid) return;
+
+  grid.innerHTML = "";
+
+  $("calendarMonth").textContent =
+    new Date(calendarYear, calendarMonth, 1)
+      .toLocaleDateString("en-MY", {
+        month: "long",
+        year: "numeric"
+      });
+
+  ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].forEach(day => {
+    const label = document.createElement("div");
+    label.className = "calendar-day-label";
+    label.textContent = day;
+    grid.appendChild(label);
+  });
+
+  const firstDay = new Date(calendarYear, calendarMonth, 1).getDay();
+  const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
+
+  const tasks = dashboard.tasks || [];
+  const events = dashboard.calendarEvents || [];
+
+  for (let i = 0; i < firstDay; i++) {
+    const blank = document.createElement("div");
+    blank.className = "calendar-day empty-day";
+    grid.appendChild(blank);
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const date =
+      calendarYear + "-" +
+      String(calendarMonth + 1).padStart(2, "0") + "-" +
+      String(day).padStart(2, "0");
+
+    const dayTasks = tasks.filter(task =>
+      task.dueDate === date
+    );
+
+    const dayEvents = events.filter(event =>
+      event.startDateTime &&
+      event.startDateTime.substring(0, 10) === date
+    );
+
+    const cell = document.createElement("button");
+    cell.type = "button";
+    cell.className = "calendar-day";
+
+    if (date === dashboard.today) {
+      cell.classList.add("today");
+    }
+
+    if (dayTasks.length) {
+      cell.classList.add("has-task");
+    }
+
+    if (dayEvents.length) {
+      cell.classList.add("has-event");
+    }
+
+    if (date === selectedCalendarDate) {
+      cell.classList.add("selected");
+    }
+
+    cell.textContent = day;
+
+    cell.title =
+      dayTasks.length + " task(s), " +
+      dayEvents.length + " event(s)";
+
+    cell.addEventListener("click", () => {
+      selectedCalendarDate = date;
+      renderCalendar();
+    });
+
+    grid.appendChild(cell);
+  }
+
+  if (selectedCalendarDate) {
+    const selectedTasks = tasks.filter(task =>
+      task.dueDate === selectedCalendarDate
+    );
+
+    const selectedEvents = events.filter(event =>
+      event.startDateTime &&
+      event.startDateTime.substring(0, 10) === selectedCalendarDate
+    );
+
+    const taskNames = selectedTasks.map(task =>
+      "Task: " + task.name
+    );
+
+    const eventNames = selectedEvents.map(event =>
+      "Event: " + event.title
+    );
+
+    const items = [...taskNames, ...eventNames];
+
+    $("calendarSelected").textContent =
+      selectedCalendarDate + ": " +
+      (items.length ? items.join(" | ") : "No tasks or events.");
+  } else {
+    $("calendarSelected").textContent =
+      "Select a date to view its tasks and events.";
+  }
+}
+
+
+  function renderCategoryStatistics() {
+    const container=$("categoryStatistics");container.innerHTML="";
+    const categories=dashboard.categories||[],tasks=dashboard.tasks||[];
+    if(!categories.length){container.textContent="No categories available.";return;}
+    categories.forEach(category=>{
+      const count=tasks.filter(t=>t.category===category).length;
+      const percentage=tasks.length?(count/tasks.length)*100:0;
+      const item=document.createElement("div");item.className="smart-item";
+      const title=document.createElement("strong");title.textContent=category+" ("+count+")";
+      const track=document.createElement("div");track.className="progress-track";
+      const fill=document.createElement("div");fill.className="progress-fill";fill.style.width=percentage+"%";
+      track.appendChild(fill);item.append(title,track);container.appendChild(item);
+    });
+  }
+
+  function renderSmartLists() {
+    const today=dashboard.today;
+    const active=dashboard.tasks.filter(t=>t.status!=="Completed");
+    const upcoming=active.filter(t=>t.dueDate&&t.dueDate>today).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).slice(0,5);
+    const priority=active.filter(t=>t.priority==="High").slice(0,5);
+    renderSmartTaskList($("upcomingTasks"),upcoming,"No upcoming tasks.");
+    renderSmartTaskList($("priorityTasks"),priority,"No high-priority tasks.");
+  }
+
+  function renderSmartTaskList(container,tasks,emptyText) {
+    container.innerHTML="";
+    if(!tasks.length){container.textContent=emptyText;return;}
+    tasks.forEach(task=>{
+      const item=document.createElement("div");item.className="smart-item";
+      const title=document.createElement("strong");title.textContent=task.name;
+      const detail=document.createElement("small");detail.textContent=task.category+" · "+task.priority+" · "+(task.dueDate||"No due date");
+      item.append(title,detail);container.appendChild(item);
+    });
+  }
+
+  function renderActivityTimeline(activities) {
+    const container=$("activityTimeline");container.innerHTML="";
+    if(!activities||!activities.length){container.textContent="No activities recorded yet.";return;}
+    activities.forEach(activity=>{
+      const item=document.createElement("div");item.className="timeline-item";
+      const title=document.createElement("strong");title.textContent=activity.activity;
+      const detail=document.createElement("small");detail.textContent=activity.details;
+      const time=document.createElement("small");time.textContent=activity.timestamp;
+      item.append(title,detail,time);container.appendChild(item);
+    });
+  }
+
+  function openAddForm() {
+    $("modalTitle").textContent="Add New Task";
+    $("editId").value="";
+    $("taskName").value="";
+    $("taskCategory").value="";
+    $("taskPriority").value="Medium";
+    $("taskDueDate").value="";
+    $("taskStatus").value="Pending";
+    $("taskNotes").value="";
+    $("formMessage").textContent="";
+    $("taskModal").classList.remove("hidden");
+  }
+
+  function openEditForm(id) {
+    const task=dashboard.tasks.find(t=>t.id===id);
+    if(!task)return;
+    $("modalTitle").textContent="Edit Task";
+    $("editId").value=task.id;
+    $("taskName").value=task.name;
+    $("taskCategory").value=task.category;
+    $("taskPriority").value=task.priority;
+    $("taskDueDate").value=task.dueDate;
+    $("taskStatus").value=task.status;
+    $("taskNotes").value=task.notes;
+    $("formMessage").textContent="";
+    $("taskModal").classList.remove("hidden");
+  }
+
+  function closeModal(){$("taskModal").classList.add("hidden");}
+
+  function saveTask() {
+    const button=$("saveButton");
+    const data={
+      name:$("taskName").value.trim(),
+      category:$("taskCategory").value,
+      priority:$("taskPriority").value,
+      dueDate:$("taskDueDate").value,
+      status:$("taskStatus").value,
+      notes:$("taskNotes").value.trim()
+    };
+    if(!data.name||!data.category){
+      $("formMessage").textContent="Task name and category are required.";
+      $("formMessage").className="message error";
+      return;
+    }
+    button.disabled=true;button.textContent="Saving...";
+    const editId=$("editId").value;
+    const runner=google.script.run
+      .withSuccessHandler(()=>{
+        button.disabled=false;button.textContent="Save Task";
+        closeModal();loadDashboard();
+      })
+      .withFailureHandler(error=>{
+        button.disabled=false;button.textContent="Save Task";
+        $("formMessage").textContent=error.message||String(error);
+        $("formMessage").className="message error";
+      });
+    if(editId)runner.updateTask(editId,data);
+    else runner.addTask(data);
+  }
+
+  function changeStatus(id,status) {
+    google.script.run.withSuccessHandler(loadDashboard)
+      .withFailureHandler(error=>{showError(error);loadDashboard();})
+      .updateTaskStatus(id,status);
+  }
+
+  function removeTask(id) {
+    const task=dashboard.tasks.find(t=>t.id===id);
+    if(!task)return;
+    if(!confirm('Delete "'+task.name+'" permanently? This action cannot be undone.'))return;
+    google.script.run.withSuccessHandler(loadDashboard)
+      .withFailureHandler(showError).deleteTask(id);
+  }
+
+  /* ==========================================
+     CALENDAR MANAGEMENT — PCC v1.3
+  ========================================== */
+
+  function getLocalDateString(date) {
+    const y=date.getFullYear();
+    const m=String(date.getMonth()+1).padStart(2,"0");
+    const d=String(date.getDate()).padStart(2,"0");
+    return y+"-"+m+"-"+d;
+  }
+
+  function formatCalendarDate(dateString) {
+    if(!dateString) return "";
+    const parts=dateString.split("-");
+    const date=new Date(Number(parts[0]),Number(parts[1])-1,Number(parts[2]));
+    return date.toLocaleDateString("en-MY",{
+      weekday:"long",day:"numeric",month:"long",year:"numeric"
+    });
+  }
+
+  function formatEventDateTime(value) {
+    if(!value) return "";
+    const parts=value.split("T");
+    const datePart=parts[0]||"";
+    const timePart=parts[1]||"";
+    const dateParts=datePart.split("-");
+    if(dateParts.length!==3) return value;
+    const date=new Date(Number(dateParts[0]),Number(dateParts[1])-1,Number(dateParts[2]));
+    const dateText=date.toLocaleDateString("en-MY",{day:"numeric",month:"short",year:"numeric"});
+    return dateText+(timePart?" · "+timePart:"");
+  }
+
+  function loadCalendar() {
+    $("calendarPageMessage").textContent="Loading calendar events...";
+    $("managementCalendarGrid").innerHTML='<div class="calendar-loading">Loading calendar...</div>';
+
+    google.script.run
+      .withSuccessHandler(data=>{
+        calendarEvents=data.events||[];
+        calendarCategories=data.categories||calendarCategories;
+        calendarStatuses=data.statuses||calendarStatuses;
+        renderCalendarCategoryOptions();
+        renderManagementCalendar();
+        renderSelectedDateEvents();
+        renderTodayAndUpcomingEvents();
+        $("calendarPageMessage").textContent=
+          "Calendar loaded successfully · "+calendarEvents.length+" event(s).";
+      })
+      .withFailureHandler(error=>{
+        $("calendarPageMessage").textContent="Unable to load calendar: "+(error.message||String(error));
+        $("managementCalendarGrid").innerHTML='<div class="calendar-empty">Calendar could not be loaded.</div>';
+        $("selectedDateEvents").innerHTML='<div class="calendar-empty">Unable to load events.</div>';
+      })
+      .getCalendarData();
+  }
+
+  function renderCalendarCategoryOptions() {
+    const select=$("eventCategory");
+    select.innerHTML="";
+    calendarCategories.forEach(category=>addOption(select,category,category));
+  }
+
+  function changeManagementMonth(offset) {
+    managementMonth+=offset;
+    if(managementMonth>11){managementMonth=0;managementYear++;}
+    if(managementMonth<0){managementMonth=11;managementYear--;}
+    renderManagementCalendar();
+  }
+
+  function goToManagementToday() {
+    const today=new Date();
+    managementYear=today.getFullYear();
+    managementMonth=today.getMonth();
+    selectedManagementDate=getLocalDateString(today);
+    renderManagementCalendar();
+    renderSelectedDateEvents();
+  }
+
+  function renderManagementCalendar() {
+    const grid=$("managementCalendarGrid");
+    grid.innerHTML="";
+
+    $("managementCalendarMonth").textContent=
+      new Date(managementYear,managementMonth,1).toLocaleDateString("en-MY",{
+        month:"long",year:"numeric"
+      });
+
+    ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].forEach(day=>{
+      const label=document.createElement("div");
+      label.className="calendar-day-label";
+      label.textContent=day;
+      grid.appendChild(label);
+    });
+
+    const firstDay=new Date(managementYear,managementMonth,1).getDay();
+    const daysInMonth=new Date(managementYear,managementMonth+1,0).getDate();
+    const today=getLocalDateString(new Date());
+
+    for(let i=0;i<firstDay;i++){
+      const blank=document.createElement("div");
+      blank.className="management-day other-month";
+      grid.appendChild(blank);
+    }
+
+    for(let day=1;day<=daysInMonth;day++){
+      const date=managementYear+"-"+String(managementMonth+1).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+      const dayEvents=calendarEvents.filter(event=>
+        event.startDateTime && event.startDateTime.substring(0,10)===date
+      );
+
+      const cell=document.createElement("button");
+      cell.type="button";
+      cell.className="management-day";
+      if(date===today)cell.classList.add("today");
+      if(date===selectedManagementDate)cell.classList.add("selected");
+
+      const number=document.createElement("span");
+      number.className="day-number";
+      number.textContent=day;
+      cell.appendChild(number);
+
+      if(dayEvents.length){
+        const dots=document.createElement("div");
+        dayEvents.slice(0,4).forEach(()=>{
+          const dot=document.createElement("span");
+          dot.className="event-dot";
+          dots.appendChild(dot);
+        });
+        cell.appendChild(dots);
+      }
+
+      cell.title=dayEvents.length+" event(s)";
+      cell.addEventListener("click",()=>{
+        selectedManagementDate=date;
+        renderManagementCalendar();
+        renderSelectedDateEvents();
+      });
+      grid.appendChild(cell);
+    }
+  }
+
+  function renderSelectedDateEvents() {
+    $("selectedDateTitle").textContent=formatCalendarDate(selectedManagementDate);
+    $("selectedDateSubtitle").textContent="Events scheduled for this date";
+
+    const container=$("selectedDateEvents");
+    container.innerHTML="";
+
+    const events=calendarEvents
+      .filter(event=>event.startDateTime&&event.startDateTime.substring(0,10)===selectedManagementDate)
+      .sort((a,b)=>a.startDateTime.localeCompare(b.startDateTime));
+
+    if(!events.length){
+      container.innerHTML='<div class="calendar-empty">No events scheduled for this date.</div>';
+      return;
+    }
+
+    events.forEach(event=>container.appendChild(createEventCard(event)));
+  }
+
+  function renderTodayAndUpcomingEvents() {
+    const today=getLocalDateString(new Date());
+    const todayEvents=calendarEvents
+      .filter(event=>event.startDateTime&&event.startDateTime.substring(0,10)===today)
+      .sort((a,b)=>a.startDateTime.localeCompare(b.startDateTime));
+
+    $("todayEventsCount").textContent=todayEvents.length+" event(s)";
+    renderEventCollection($("todayEventsList"),todayEvents,"No events scheduled for today.");
+
+    const now=new Date();
+    const upcoming=calendarEvents
+      .filter(event=>{
+        if(!event.startDateTime||event.status==="Cancelled")return false;
+        const parts=event.startDateTime.split("T");
+        const d=parts[0].split("-");
+        const t=(parts[1]||"00:00").split(":");
+        const eventDate=new Date(Number(d[0]),Number(d[1])-1,Number(d[2]),Number(t[0]),Number(t[1]));
+        return eventDate>=now;
+      })
+      .sort((a,b)=>a.startDateTime.localeCompare(b.startDateTime))
+      .slice(0,6);
+
+    renderEventCollection($("upcomingEventsList"),upcoming,"No upcoming events.");
+  }
+
+  function renderEventCollection(container,events,emptyText) {
+    container.innerHTML="";
+    if(!events.length){
+      container.innerHTML='<div class="calendar-empty">'+emptyText+'</div>';
+      return;
+    }
+    events.forEach(event=>container.appendChild(createEventCard(event)));
+  }
+
+  function createEventCard(event) {
+    const card=document.createElement("div");
+    card.className="event-card";
+
+    const title=document.createElement("div");
+    title.className="event-card-title";
+    title.textContent=event.title||"Untitled Event";
+
+    const info=document.createElement("div");
+    info.className="event-card-info";
+    info.textContent=
+      formatEventDateTime(event.startDateTime)+" → "+formatEventDateTime(event.endDateTime)+
+      "\nCategory: "+(event.category||"")+
+      (event.location?"\nLocation: "+event.location:"")+
+      (event.notes?"\nNotes: "+event.notes:"");
+    info.style.whiteSpace="pre-line";
+
+    const badge=document.createElement("span");
+    badge.className="tag "+(
+      event.status==="Completed"?"status-completed":
+      event.status==="Cancelled"?"status-cancelled":"status-planned"
+    );
+    badge.textContent=event.status||"Planned";
+
+    const actions=document.createElement("div");
+    actions.className="event-card-actions";
+
+    const status=document.createElement("select");
+    calendarStatuses.forEach(value=>{
+      const option=document.createElement("option");
+      option.value=value;
+      option.textContent=value;
+      option.selected=value===(event.status||"Planned");
+      status.appendChild(option);
+    });
+    status.addEventListener("change",()=>changeCalendarEventStatus(event.id,status.value));
+
+    const edit=document.createElement("button");
+    edit.className="icon-btn";
+    edit.textContent="Edit";
+    edit.onclick=()=>openCalendarEditForm(event.id);
+
+    const remove=document.createElement("button");
+    remove.className="icon-btn";
+    remove.textContent="Delete";
+    remove.onclick=()=>deleteCalendarEvent(event.id);
+
+    actions.append(status,edit,remove);
+    card.append(title,info,badge,actions);
+    return card;
+  }
+
+  function defaultDateTime(date,time) {
+    return date+"T"+time;
+  }
+
+  function openCalendarAddForm() {
+    $("calendarModalTitle").textContent="Add New Event";
+    $("calendarEditId").value="";
+    $("eventTitle").value="";
+    $("eventCategory").value=calendarCategories[0]||"Personal";
+    $("eventStatus").value="Planned";
+
+    const date=selectedManagementDate||getLocalDateString(new Date());
+    $("eventStart").value=defaultDateTime(date,"09:00");
+    $("eventEnd").value=defaultDateTime(date,"10:00");
+    $("eventLocation").value="";
+    $("eventNotes").value="";
+    $("calendarFormMessage").textContent="";
+    $("calendarFormMessage").className="message";
+    $("calendarEventModal").classList.remove("hidden");
+  }
+
+  function openCalendarEditForm(id) {
+    const event=calendarEvents.find(item=>item.id===id);
+    if(!event)return;
+
+    $("calendarModalTitle").textContent="Edit Event";
+    $("calendarEditId").value=event.id;
+    $("eventTitle").value=event.title||"";
+    $("eventCategory").value=event.category||calendarCategories[0];
+    $("eventStatus").value=event.status||"Planned";
+    $("eventStart").value=event.startDateTime||"";
+    $("eventEnd").value=event.endDateTime||"";
+    $("eventLocation").value=event.location||"";
+    $("eventNotes").value=event.notes||"";
+    $("calendarFormMessage").textContent="";
+    $("calendarFormMessage").className="message";
+    $("calendarEventModal").classList.remove("hidden");
+  }
+
+  function closeCalendarModal() {
+    $("calendarEventModal").classList.add("hidden");
+  }
+
+  function saveCalendarEvent() {
+    const button=$("saveEventButton");
+    const data={
+      title:$("eventTitle").value.trim(),
+      category:$("eventCategory").value,
+      startDateTime:$("eventStart").value,
+      endDateTime:$("eventEnd").value,
+      location:$("eventLocation").value.trim(),
+      notes:$("eventNotes").value.trim(),
+      status:$("eventStatus").value
+    };
+
+    if(!data.title||!data.category||!data.startDateTime||!data.endDateTime){
+      showCalendarFormError("Please complete the required fields.");
+      return;
+    }
+
+    if(data.endDateTime<=data.startDateTime){
+      showCalendarFormError("End date and time must be later than the start date and time.");
+      return;
+    }
+
+    button.disabled=true;
+    button.textContent="Saving...";
+
+    const editId=$("calendarEditId").value;
+    const runner=google.script.run
+      .withSuccessHandler(result=>{
+        button.disabled=false;
+        button.textContent="Save Event";
+        closeCalendarModal();
+
+        if(data.startDateTime){
+          selectedManagementDate=data.startDateTime.substring(0,10);
+          const dateParts=selectedManagementDate.split("-");
+          managementYear=Number(dateParts[0]);
+          managementMonth=Number(dateParts[1])-1;
+        }
+        loadCalendar();
+      })
+      .withFailureHandler(error=>{
+        button.disabled=false;
+        button.textContent="Save Event";
+        showCalendarFormError(error.message||String(error));
+      });
+
+    if(editId)runner.updateCalendarEvent(editId,data);
+    else runner.addCalendarEvent(data);
+  }
+
+  function showCalendarFormError(message) {
+    $("calendarFormMessage").textContent=message;
+    $("calendarFormMessage").className="message error";
+  }
+
+  function changeCalendarEventStatus(id,newStatus) {
+    const event=calendarEvents.find(item=>item.id===id);
+    if(!event)return;
+
+    if(!confirm("Change event status to "+newStatus+"?\n\n"+event.title)) {
+      renderSelectedDateEvents();
+      renderTodayAndUpcomingEvents();
+      return;
+    }
+
+    $("calendarPageMessage").textContent="Updating event status...";
+    google.script.run
+      .withSuccessHandler(()=>loadCalendar())
+      .withFailureHandler(error=>{
+        alert(error.message||String(error));
+        loadCalendar();
+      })
+      .updateCalendarEventStatus(id,newStatus);
+  }
+
+  function deleteCalendarEvent(id) {
+    const event=calendarEvents.find(item=>item.id===id);
+    if(!event)return;
+
+    if(!confirm('Delete event "'+event.title+'"?\n\nThis action cannot be undone.'))return;
+
+    $("calendarPageMessage").textContent="Deleting event...";
+    google.script.run
+      .withSuccessHandler(()=>loadCalendar())
+      .withFailureHandler(error=>{
+        alert(error.message||String(error));
+        loadCalendar();
+      })
+      .deleteCalendarEvent(id,true);
+  }
+
+  function showError(error) {
+    alert(error.message||String(error));
+  }
+
+  /* INITIAL LOAD */
+  loadDashboard();
+</script>
+</body>
+</html>
+
+Code.gs:
+
+const PCC_CONFIG = {
+  timezone: "Asia/Kuala_Lumpur",
+  version: "1.3"
+};
+
+// DO NOT RUN after the database has been created.
+function setupPersonalCommandCenter() {
+  throw new Error("Database already exists. Do not initialize again.");
+}
+
+// DATABASE CONNECTION
+function getDatabase() {
+  const id = PropertiesService.getScriptProperties().getProperty("DATABASE_ID");
+  if (!id) throw new Error("Database ID not found.");
+  return SpreadsheetApp.openById(id);
+}
+
+// DATE CONVERSION
+function formatDueDate(value) {
+  if (!value) return "";
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, PCC_CONFIG.timezone, "yyyy-MM-dd");
+  }
+  return String(value).slice(0, 10);
+}
+
+// GET CATEGORIES
+function getCategories() {
+  const sheet = getDatabase().getSheetByName("Categories");
+  if (!sheet) throw new Error("Categories sheet not found.");
+  return sheet.getDataRange().getValues()
+    .slice(1)
+    .filter(row => row[0])
+    .map(row => String(row[1]));
+}
+
+// VALIDATE TASK DATA
+function validateTask(data) {
+  if (!data || typeof data !== "object") throw new Error("Invalid task data.");
+
+  const name = String(data.name || "").trim();
+  const category = String(data.category || "").trim();
+  const notes = String(data.notes || "").trim();
+
+  if (!name || name.length > 200) {
+    throw new Error("Task name is required (maximum 200 characters).");
+  }
+  if (notes.length > 2000) throw new Error("Notes must not exceed 2000 characters.");
+
+  const categories = getCategories();
+  if (!categories.includes(category)) throw new Error("Invalid task category.");
+
+  const priorities = ["Low", "Medium", "High"];
+  const statuses = ["Pending", "In Progress", "Completed"];
+  const priority = priorities.includes(data.priority) ? data.priority : "Medium";
+  const status = statuses.includes(data.status) ? data.status : "Pending";
+  const dueDate = String(data.dueDate || "");
+
+  if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    throw new Error("Invalid due date.");
+  }
+
+  return { name, category, priority, status, dueDate, notes };
+}
+
+// DASHBOARD DATA
+function getDashboardData() {
+  const ss = getDatabase();
+  const sheet = ss.getSheetByName("Tasks");
+  if (!sheet) throw new Error("Tasks sheet not found.");
+
+  const values = sheet.getDataRange().getValues();
+  const tasks = values.slice(1)
+    .filter(row => row[0])
+    .map(row => ({
+      id: String(row[0]),
+      name: String(row[1]),
+      category: String(row[2]),
+      priority: String(row[3]),
+      dueDate: formatDueDate(row[4]),
+      status: String(row[5]),
+      notes: String(row[6] || "")
+    }));
+
+  const today = Utilities.formatDate(new Date(), PCC_CONFIG.timezone, "yyyy-MM-dd");
+  const active = tasks.filter(task => task.status !== "Completed");
+
+  return {
+    version: PCC_CONFIG.version,
+    today,
+    tasks,
+    categories: getCategories(),
+    stats: {
+      total: tasks.length,
+      pending: tasks.filter(t => t.status === "Pending").length,
+      progress: tasks.filter(t => t.status === "In Progress").length,
+      completed: tasks.filter(t => t.status === "Completed").length,
+      overdue: active.filter(t => t.dueDate && t.dueDate < today).length,
+      today: active.filter(t => t.dueDate === today).length
+    }
+  };
+}
+
+// ADD TASK
+function addTask(data) {
+  const task = validateTask(data);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    if (!sheet) throw new Error("Tasks sheet not found.");
+    const id = "TASK-" + Utilities.getUuid().slice(0, 8).toUpperCase();
+    sheet.appendRow([
+      id, task.name, task.category, task.priority,
+      task.dueDate, task.status, task.notes, new Date()
+    ]);
+    logActivity("ADD_TASK", id + " - " + task.name);
+    return { success: true, id };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// EDIT TASK
+function updateTask(taskId, data) {
+  const task = validateTask(data);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        sheet.getRange(i + 1, 2, 1, 6).setValues([[
+          task.name, task.category, task.priority,
+          task.dueDate, task.status, task.notes
+        ]]);
+        logActivity("EDIT_TASK", taskId);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// UPDATE STATUS
+function updateTaskStatus(taskId, newStatus) {
+  const allowed = ["Pending", "In Progress", "Completed"];
+  if (!allowed.includes(newStatus)) throw new Error("Invalid status.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        sheet.getRange(i + 1, 6).setValue(newStatus);
+        logActivity("UPDATE_STATUS", taskId + " - " + newStatus);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// DELETE TASK
+function deleteTask(taskId) {
+  if (!taskId) throw new Error("Task ID required.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        const taskName = String(values[i][1]);
+        sheet.deleteRow(i + 1);
+        logActivity("DELETE_TASK", taskId + " - " + taskName);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ACTIVITY LOG
+function logActivity(activity, details) {
+  const sheet = getDatabase().getSheetByName("Activity_Log");
+  if (!sheet) throw new Error("Activity_Log sheet not found.");
+  sheet.appendRow([Utilities.getUuid(), activity, details, new Date()]);
+}
+
+// READ-ONLY ACTIVITY TIMELINE
+function getActivityTimeline(limit) {
+  const sheet = getDatabase().getSheetByName("Activity_Log");
+  if (!sheet) throw new Error("Activity_Log sheet not found.");
+
+  const maxItems = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  const values = sheet.getDataRange().getValues();
+
+  return values.slice(1)
+    .filter(row => row[0])
+    .reverse()
+    .slice(0, maxItems)
+    .map(row => ({
+      id: String(row[0]),
+      activity: String(row[1] || ""),
+      details: String(row[2] || ""),
+      timestamp: row[3] instanceof Date
+        ? Utilities.formatDate(row[3], PCC_CONFIG.timezone, "dd/MM/yyyy HH:mm:ss")
+        : String(row[3] || "")
+    }));
+}
+
+
+// SMART DASHBOARD SUMMARY — PCC v1.3
+// Integrates Tasks and Calendar Events
+
+function getSmartDashboardData() {
+  const data = getDashboardData();
+  const today = data.today;
+
+  // Existing task calculations
+  const activeTasks = data.tasks.filter(
+    task => task.status !== "Completed"
+  );
+
+  const upcoming = activeTasks.filter(task =>
+    task.dueDate && task.dueDate > today
+  ).sort((a, b) =>
+    a.dueDate.localeCompare(b.dueDate)
+  );
+
+  const overdue = activeTasks.filter(task =>
+    task.dueDate && task.dueDate < today
+  );
+
+  const highPriority = activeTasks.filter(
+    task => task.priority === "High"
+  );
+
+  // NEW: Read Calendar Management events
+  const calendarData = getCalendarData();
+
+  return {
+    today,
+    version: PCC_CONFIG.version,
+
+    // Existing dashboard data
+    stats: data.stats,
+    categories: data.categories,
+    tasks: data.tasks,
+
+    // NEW: Calendar events for Overview
+    calendarEvents: calendarData.events,
+
+    // Existing insights
+    insights: {
+      overdue,
+      upcoming: upcoming.slice(0, 5),
+      highPriority,
+      upcomingCount: upcoming.length,
+      highPriorityCount: highPriority.length
+    }
+  };
+}
+
+
+/* =====================================================
+   PCC v1.3 — ADVANCED SETTINGS MANAGEMENT
+   Existing sheet structure:
+   Column A: Setting_Key
+   Column B: Setting_Value
+===================================================== */
+
+const SETTINGS_CORE_KEYS = [
+  "SYSTEM_NAME",
+  "VERSION",
+  "TIMEZONE",
+  "CURRENCY",
+  "OWNER",
+  "STATUS"
+];
+
+// Read all settings
+function getSettingsData() {
+  const sheet =getDatabase().getSheetByName("Settings");
+  if (!sheet) throw new Error("Settings sheet not found.");
+
+  const values = sheet.getDataRange().getValues();
+  const settings = [];
+
+  for (let i = 1; i < values.length; i++) {
+    const key = String(values[i][0] || "").trim();
+    if (!key) continue;
+
+    settings.push({
+      key: key,
+      value: String(values[i][1] ?? ""),
+      core: SETTINGS_CORE_KEYS.includes(key)
+    });
+  }
+
+  return {
+    success: true,
+    appVersion: PCC_CONFIG.version,
+    settings: settings,
+    total: settings.length
+  };
+}
+
+// Validate setting key and value
+function validateSetting(key, value) {
+  key = String(key || "").trim().toUpperCase();
+  value = String(value ?? "").trim();
+
+  if (!/^[A-Z][A-Z0-9_]{1,49}$/.test(key)) {
+    throw new Error("Setting key must use 2–50 characters: A-Z, 0-9 and underscore.");
+  }
+
+  if (!value) throw new Error("Setting value cannot be empty.");
+  if (value.length > 500) throw new Error("Setting value must not exceed 500 characters.");
+
+  if (key === "TIMEZONE") {
+    try {
+      Utilities.formatDate(new Date(), value, "yyyy-MM-dd HH:mm:ss");
+    } catch (error) {
+      throw new Error("Invalid timezone. Example: Asia/Kuala_Lumpur");
+    }
+  }
+
+  if (key === "CURRENCY" && !/^[A-Z]{3}$/.test(value)) {
+    throw new Error("Currency must be a 3-letter code, for example MYR.");
+  }
+
+  if (key === "STATUS") {
+    const allowed = ["INITIALIZED", "ACTIVE", "MAINTENANCE", "INACTIVE"];
+    if (!allowed.includes(value.toUpperCase())) {
+      throw new Error("Allowed status: INITIALIZED, ACTIVE, MAINTENANCE, INACTIVE.");
+    }
+    value = value.toUpperCase();
+  }
+
+  if (key === "VERSION" && !/^[0-9]+(\.[0-9]+)?$/.test(value)) {
+    throw new Error("Database VERSION must be a number, for example 1 or 1.1.");
+  }
+
+  return { key: key, value: value };
+}
+
+// Add or update a setting
+function saveSetting(key, value, confirmed) {
+  const setting = validateSetting(key, value);
+
+  if (SETTINGS_CORE_KEYS.includes(setting.key) && confirmed !== true) {
+    throw new Error("Confirmation is required before changing a core setting.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName("Settings");
+    if (!sheet) throw new Error("Settings sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+    let foundRow = -1;
+    let oldValue = "";
+
+    for (let i = 1; i < values.length; i++) {
+      const existingKey = String(values[i][0] || "").trim().toUpperCase();
+
+      if (existingKey === setting.key) {
+        if (foundRow !== -1) {
+          throw new Error("Duplicate setting key detected: " + setting.key);
+        }
+        foundRow = i + 1;
+        oldValue = String(values[i][1] ?? "");
+      }
+    }
+
+    if (foundRow !== -1) {
+      sheet.getRange(foundRow, 2).setValue(setting.value);
+      logActivity(
+        "UPDATE_SETTING",
+        setting.key + " | " + oldValue + " → " + setting.value
+      );
+      return { success: true, action: "updated", key: setting.key };
+    }
+
+    sheet.appendRow([setting.key, setting.value]);
+    logActivity("ADD_SETTING", setting.key + " = " + setting.value);
+    return { success: true, action: "added", key: setting.key };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Delete custom settings only
+function deleteSetting(key, confirmed) {
+  key = String(key || "").trim().toUpperCase();
+
+  if (!key) throw new Error("Setting key is required.");
+  if (SETTINGS_CORE_KEYS.includes(key)) {
+    throw new Error("Core settings cannot be deleted.");
+  }
+  if (confirmed !== true) {
+    throw new Error("Confirmation is required before deleting a setting.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName("Settings");
+    if (!sheet) throw new Error("Settings sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0] || "").trim().toUpperCase() === key) {
+        const oldValue = String(values[i][1] ?? "");
+        sheet.deleteRow(i + 1);
+        logActivity("DELETE_SETTING", key + " = " + oldValue);
+        return { success: true, key: key };
+      }
+    }
+
+    throw new Error("Setting not found: " + key);
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// WEB APP ENTRY POINT
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile("Index")
+    .setTitle("Personal Command Center")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+function testSettingsOutput() {
+  const result = getSettingsData();
+
+  console.log(JSON.stringify(result, null, 2));
+
+  return result;
+}
+
+function testAddCustomSetting() {
+  const result = saveSetting(
+    "PCC_TEST",
+    "SETTINGS MODULE WORKING",
+    false
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testUpdateCustomSetting() {
+  const result = saveSetting(
+    "PCC_TEST",
+    "SETTINGS UPDATE WORKING",
+    false
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testDeleteCustomSetting() {
+  const result = deleteSetting(
+    "PCC_TEST",
+    true
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+/* =====================================================
+   PCC v1.3 — CALENDAR MANAGEMENT BACKEND
+   New sheet: Events
+   Existing sheets and data remain unchanged.
+===================================================== */
+
+const CALENDAR_CONFIG = {
+  sheetName: "Events",
+  headers: [
+    "Event_ID",
+    "Title",
+    "Category",
+    "Start_DateTime",
+    "End_DateTime",
+    "Location",
+    "Notes",
+    "Status",
+    "CreatedAt",
+    "UpdatedAt"
+  ],
+  categories: [
+    "Class",
+    "Personal",
+    "Study",
+    "Business",
+    "Others"
+  ],
+  statuses: [
+    "Planned",
+    "Completed",
+    "Cancelled"
+  ]
+};
+
+// Create Events sheet only if it does not exist.
+// Safe to run repeatedly.
+function setupCalendarSheet() {
+  const ss = getDatabase();
+  let sheet = ss.getSheetByName(CALENDAR_CONFIG.sheetName);
+
+  if (sheet) {
+    const existingHeaders = sheet
+      .getRange(1, 1, 1, CALENDAR_CONFIG.headers.length)
+      .getValues()[0];
+
+    const matches = CALENDAR_CONFIG.headers.every(
+      (header, index) => String(existingHeaders[index]) === header
+    );
+
+    if (!matches) {
+      throw new Error(
+        "Events sheet exists but its headers do not match. No changes made."
+      );
+    }
+
+    return {
+      success: true,
+      message: "Events sheet already exists.",
+      created: false
+    };
+  }
+
+  sheet = ss.insertSheet(CALENDAR_CONFIG.sheetName);
+  sheet.getRange(1, 1, 1, CALENDAR_CONFIG.headers.length)
+    .setValues([CALENDAR_CONFIG.headers]);
+
+  sheet.setFrozenRows(1);
+
+  logActivity(
+    "CREATE_CALENDAR_SHEET",
+    "Calendar Events sheet created."
+  );
+
+  return {
+    success: true,
+    message: "Events sheet created successfully.",
+    created: true
+  };
+}
+
+// Validate local datetime format: yyyy-MM-ddTHH:mm
+function validateCalendarDateTime(value, fieldName) {
+  const input = String(value || "").trim();
+
+  const match = input.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
+  );
+
+  if (!match) {
+    throw new Error(
+      fieldName + " must use YYYY-MM-DDTHH:mm format."
+    );
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    hour > 23 ||
+    minute > 59
+  ) {
+    throw new Error("Invalid " + fieldName + ".");
+  }
+
+  return input;
+}
+
+// Validate calendar event
+function validateCalendarEvent(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Invalid event data.");
+  }
+
+  const title = String(data.title || "").trim();
+  const category = String(data.category || "").trim();
+  const location = String(data.location || "").trim();
+  const notes = String(data.notes || "").trim();
+
+  if (!title || title.length > 200) {
+    throw new Error("Event title is required (maximum 200 characters).");
+  }
+
+  if (!CALENDAR_CONFIG.categories.includes(category)) {
+    throw new Error("Invalid event category.");
+  }
+
+  if (location.length > 200) {
+    throw new Error("Location must not exceed 200 characters.");
+  }
+
+  if (notes.length > 2000) {
+    throw new Error("Notes must not exceed 2000 characters.");
+  }
+
+  const startDateTime = validateCalendarDateTime(
+    data.startDateTime,
+    "Start date and time"
+  );
+
+  const endDateTime = validateCalendarDateTime(
+    data.endDateTime,
+    "End date and time"
+  );
+
+  if (endDateTime <= startDateTime) {
+    throw new Error("End time must be after start time.");
+  }
+
+  const status = CALENDAR_CONFIG.statuses.includes(data.status)
+    ? data.status
+    : "Planned";
+
+  return {
+    title,
+    category,
+    startDateTime,
+    endDateTime,
+    location,
+    notes,
+    status
+  };
+}
+
+// Read all calendar events
+function getCalendarData() {
+  const sheet = getDatabase().getSheetByName(
+    CALENDAR_CONFIG.sheetName
+  );
+
+  if (!sheet) {
+    throw new Error(
+      "Events sheet not found. Run setupCalendarSheet() first."
+    );
+  }
+
+  const values = sheet.getDataRange().getValues();
+
+  const events = values.slice(1)
+    .filter(row => row[0])
+    .map(row => ({
+      id: String(row[0]),
+      title: String(row[1] || ""),
+      category: String(row[2] || ""),
+      startDateTime: calendarDateToString(row[3]),
+      endDateTime: calendarDateToString(row[4]),
+      location: String(row[5] || ""),
+      notes: String(row[6] || ""),
+      status: String(row[7] || "Planned"),
+      createdAt: calendarTimestampToString(row[8]),
+      updatedAt: calendarTimestampToString(row[9])
+    }))
+    .sort((a, b) =>
+      a.startDateTime.localeCompare(b.startDateTime)
+    );
+
+  return {
+    success: true,
+    events: events,
+    total: events.length,
+    categories: CALENDAR_CONFIG.categories,
+    statuses: CALENDAR_CONFIG.statuses,
+    timezone: PCC_CONFIG.timezone
+  };
+}
+
+// Convert stored datetime to local string
+function calendarDateToString(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "yyyy-MM-dd'T'HH:mm"
+    );
+  }
+
+  return String(value);
+}
+
+// Convert timestamp to readable string
+function calendarTimestampToString(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "dd/MM/yyyy HH:mm:ss"
+    );
+  }
+
+  return String(value);
+}
+
+// Add calendar event
+function addCalendarEvent(data) {
+  const event = validateCalendarEvent(data);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) {
+      throw new Error("Events sheet not found.");
+    }
+
+    const id = "EVENT-" +
+      Utilities.getUuid().slice(0, 8).toUpperCase();
+
+    const now = new Date();
+
+    sheet.appendRow([
+      id,
+      event.title,
+      event.category,
+      event.startDateTime,
+      event.endDateTime,
+      event.location,
+      event.notes,
+      event.status,
+      now,
+      now
+    ]);
+
+    logActivity(
+      "ADD_EVENT",
+      id + " - " + event.title
+    );
+
+    return {
+      success: true,
+      id: id,
+      message: "Event added successfully."
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Update calendar event
+function updateCalendarEvent(eventId, data) {
+  if (!eventId) throw new Error("Event ID is required.");
+
+  const event = validateCalendarEvent(data);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) throw new Error("Events sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(eventId)) {
+        sheet.getRange(i + 1, 2, 1, 9).setValues([[
+          event.title,
+          event.category,
+          event.startDateTime,
+          event.endDateTime,
+          event.location,
+          event.notes,
+          event.status,
+          values[i][8],
+          new Date()
+        ]]);
+
+        logActivity(
+          "EDIT_EVENT",
+          eventId + " - " + event.title
+        );
+
+        return {
+          success: true,
+          message: "Event updated successfully."
+        };
+      }
+    }
+
+    throw new Error("Event not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Update event status
+function updateCalendarEventStatus(eventId, newStatus) {
+  if (!eventId) throw new Error("Event ID is required.");
+
+  if (!CALENDAR_CONFIG.statuses.includes(newStatus)) {
+    throw new Error("Invalid event status.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) throw new Error("Events sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(eventId)) {
+        sheet.getRange(i + 1, 8).setValue(newStatus);
+        sheet.getRange(i + 1, 10).setValue(new Date());
+
+        logActivity(
+          "UPDATE_EVENT_STATUS",
+          eventId + " - " + newStatus
+        );
+
+        return { success: true };
+      }
+    }
+
+    throw new Error("Event not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Delete event
+function deleteCalendarEvent(eventId, confirmed) {
+  if (!eventId) throw new Error("Event ID is required.");
+
+  if (confirmed !== true) {
+    throw new Error("Confirmation is required before deleting an event.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) throw new Error("Events sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(eventId)) {
+        const title = String(values[i][1] || "");
+
+        sheet.deleteRow(i + 1);
+
+        logActivity(
+          "DELETE_EVENT",
+          eventId + " - " + title
+        );
+
+        return {
+          success: true,
+          message: "Event deleted successfully."
+        };
+      }
+    }
+
+    throw new Error("Event not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Calendar summary for dashboard integration
+function getCalendarSummary() {
+  const result = getCalendarData();
+
+  const today = Utilities.formatDate(
+    new Date(),
+    PCC_CONFIG.timezone,
+    "yyyy-MM-dd"
+  );
+
+  const activeEvents = result.events.filter(
+    event => event.status !== "Cancelled"
+  );
+
+  const todayEvents = activeEvents.filter(
+    event => event.startDateTime.slice(0, 10) === today
+  );
+
+  const upcomingEvents = activeEvents.filter(
+    event => event.startDateTime.slice(0, 10) > today
+  );
+
+  return {
+    success: true,
+    today: today,
+    total: result.total,
+    todayCount: todayEvents.length,
+    upcomingCount: upcomingEvents.length,
+    todayEvents: todayEvents,
+    upcomingEvents: upcomingEvents.slice(0, 5)
+  };
+}
+
+// Backend test: create Events sheet
+function testCalendarSetup() {
+  const result = setupCalendarSheet();
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+// Backend test: read calendar
+function testCalendarOutput() {
+  const result = getCalendarData();
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testAddCalendarEvent() {
+  const result = addCalendarEvent({
+    title: "PCC CALENDAR TEST",
+    category: "Personal",
+    startDateTime: "2026-12-14T10:00",
+    endDateTime: "2026-12-14T11:00",
+    location: "Test Location",
+    notes: "Testing PCC Calendar Backend",
+    status: "Planned"
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testCalendarRead() {
+  const result = getCalendarData();
+
+  console.log(JSON.stringify(result, null, 2));
+
+  return result;
+}
+
+function testUpdateCalendarEvent() {
+  const result = updateCalendarEvent(
+    "EVENT-10DC0AA3",
+    {
+      title: "PCC CALENDAR TEST EDITED",
+      category: "Study",
+      startDateTime: "2026-12-14T14:00",
+      endDateTime: "2026-12-14T15:00",
+      location: "Study Room",
+      notes: "Calendar update test successful",
+      status: "Planned"
+    }
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testUpdateCalendarEventStatus() {
+  const result = updateCalendarEventStatus(
+    "EVENT-10DC0AA3",
+    "Completed"
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testDeleteCalendarEvent() {
+  const result = deleteCalendarEvent(
+    "EVENT-10DC0AA3",
+    true
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testCalendarActivityLog() {
+  const result = getActivityTimeline(20);
+
+  const calendarActivities = result.filter(item =>
+    [
+      "CREATE_CALENDAR_SHEET",
+      "ADD_EVENT",
+      "EDIT_EVENT",
+      "UPDATE_EVENT_STATUS",
+      "DELETE_EVENT"
+    ].includes(item.activity)
+  );
+
+  console.log(
+    JSON.stringify(calendarActivities, null, 2)
+  );
+
+  return calendarActivities;
+}
+
+function testDashboardCalendarIntegration() {
+  const result = getSmartDashboardData();
+
+  const output = {
+    version: result.version,
+    taskCount: result.tasks.length,
+    calendarEventCount: result.calendarEvents.length,
+    calendarEvents: result.calendarEvents
+  };
+
+  console.log(JSON.stringify(output, null, 2));
+
+  return output;
+}

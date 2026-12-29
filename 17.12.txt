@@ -1,0 +1,4539 @@
+
+const PCC_CONFIG = {
+  timezone: "Asia/Kuala_Lumpur",
+  version: "1.3"
+};
+
+// DO NOT RUN after the database has been created.
+function setupPersonalCommandCenter() {
+  throw new Error("Database already exists. Do not initialize again.");
+}
+
+// DATABASE CONNECTION
+function getDatabase() {
+  const id = PropertiesService.getScriptProperties().getProperty("DATABASE_ID");
+  if (!id) throw new Error("Database ID not found.");
+  return SpreadsheetApp.openById(id);
+}
+
+// DATE CONVERSION
+function formatDueDate(value) {
+  if (!value) return "";
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, PCC_CONFIG.timezone, "yyyy-MM-dd");
+  }
+  return String(value).slice(0, 10);
+}
+
+// GET CATEGORIES
+function getCategories() {
+  const sheet = getDatabase().getSheetByName("Categories");
+  if (!sheet) throw new Error("Categories sheet not found.");
+  return sheet.getDataRange().getValues()
+    .slice(1)
+    .filter(row => row[0])
+    .map(row => String(row[1]));
+}
+
+// VALIDATE TASK DATA
+function validateTask(data) {
+  if (!data || typeof data !== "object") throw new Error("Invalid task data.");
+
+  const name = String(data.name || "").trim();
+  const category = String(data.category || "").trim();
+  const notes = String(data.notes || "").trim();
+
+  if (!name || name.length > 200) {
+    throw new Error("Task name is required (maximum 200 characters).");
+  }
+  if (notes.length > 2000) throw new Error("Notes must not exceed 2000 characters.");
+
+  const categories = getCategories();
+  if (!categories.includes(category)) throw new Error("Invalid task category.");
+
+  const priorities = ["Low", "Medium", "High"];
+  const statuses = ["Pending", "In Progress", "Completed"];
+  const priority = priorities.includes(data.priority) ? data.priority : "Medium";
+  const status = statuses.includes(data.status) ? data.status : "Pending";
+  const dueDate = String(data.dueDate || "");
+
+  if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    throw new Error("Invalid due date.");
+  }
+
+  return { name, category, priority, status, dueDate, notes };
+}
+
+// DASHBOARD DATA
+function getDashboardData() {
+  const ss = getDatabase();
+  const sheet = ss.getSheetByName("Tasks");
+  if (!sheet) throw new Error("Tasks sheet not found.");
+
+  const values = sheet.getDataRange().getValues();
+  const tasks = values.slice(1)
+    .filter(row => row[0])
+    .map(row => ({
+      id: String(row[0]),
+      name: String(row[1]),
+      category: String(row[2]),
+      priority: String(row[3]),
+      dueDate: formatDueDate(row[4]),
+      status: String(row[5]),
+      notes: String(row[6] || "")
+    }));
+
+  const today = Utilities.formatDate(new Date(), PCC_CONFIG.timezone, "yyyy-MM-dd");
+  const active = tasks.filter(task => task.status !== "Completed");
+
+  return {
+    version: PCC_CONFIG.version,
+    today,
+    tasks,
+    categories: getCategories(),
+    stats: {
+      total: tasks.length,
+      pending: tasks.filter(t => t.status === "Pending").length,
+      progress: tasks.filter(t => t.status === "In Progress").length,
+      completed: tasks.filter(t => t.status === "Completed").length,
+      overdue: active.filter(t => t.dueDate && t.dueDate < today).length,
+      today: active.filter(t => t.dueDate === today).length
+    }
+  };
+}
+
+// ADD TASK
+function addTask(data) {
+  const task = validateTask(data);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    if (!sheet) throw new Error("Tasks sheet not found.");
+    const id = "TASK-" + Utilities.getUuid().slice(0, 8).toUpperCase();
+    sheet.appendRow([
+      id, task.name, task.category, task.priority,
+      task.dueDate, task.status, task.notes, new Date()
+    ]);
+    logActivity("ADD_TASK", id + " - " + task.name);
+    return { success: true, id };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// EDIT TASK
+function updateTask(taskId, data) {
+  const task = validateTask(data);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        sheet.getRange(i + 1, 2, 1, 6).setValues([[
+          task.name, task.category, task.priority,
+          task.dueDate, task.status, task.notes
+        ]]);
+        logActivity("EDIT_TASK", taskId);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// UPDATE STATUS
+function updateTaskStatus(taskId, newStatus) {
+  const allowed = ["Pending", "In Progress", "Completed"];
+  if (!allowed.includes(newStatus)) throw new Error("Invalid status.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        sheet.getRange(i + 1, 6).setValue(newStatus);
+        logActivity("UPDATE_STATUS", taskId + " - " + newStatus);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// DELETE TASK
+function deleteTask(taskId) {
+  if (!taskId) throw new Error("Task ID required.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getDatabase().getSheetByName("Tasks");
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(taskId)) {
+        const taskName = String(values[i][1]);
+        sheet.deleteRow(i + 1);
+        logActivity("DELETE_TASK", taskId + " - " + taskName);
+        return { success: true };
+      }
+    }
+    throw new Error("Task not found.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ACTIVITY LOG
+function logActivity(activity, details) {
+  const sheet = getDatabase().getSheetByName("Activity_Log");
+  if (!sheet) throw new Error("Activity_Log sheet not found.");
+  sheet.appendRow([Utilities.getUuid(), activity, details, new Date()]);
+}
+
+// READ-ONLY ACTIVITY TIMELINE
+function getActivityTimeline(limit) {
+  const sheet = getDatabase().getSheetByName("Activity_Log");
+  if (!sheet) throw new Error("Activity_Log sheet not found.");
+
+  const maxItems = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  const values = sheet.getDataRange().getValues();
+
+  return values.slice(1)
+    .filter(row => row[0])
+    .reverse()
+    .slice(0, maxItems)
+    .map(row => ({
+      id: String(row[0]),
+      activity: String(row[1] || ""),
+      details: String(row[2] || ""),
+      timestamp: row[3] instanceof Date
+        ? Utilities.formatDate(row[3], PCC_CONFIG.timezone, "dd/MM/yyyy HH:mm:ss")
+        : String(row[3] || "")
+    }));
+}
+
+
+// SMART DASHBOARD SUMMARY — PCC v1.3
+// Integrates Tasks and Calendar Events
+
+function getSmartDashboardData() {
+  const data = getDashboardData();
+  const today = data.today;
+
+  // Existing task calculations
+  const activeTasks = data.tasks.filter(
+    task => task.status !== "Completed"
+  );
+
+  const upcoming = activeTasks.filter(task =>
+    task.dueDate && task.dueDate > today
+  ).sort((a, b) =>
+    a.dueDate.localeCompare(b.dueDate)
+  );
+
+  const overdue = activeTasks.filter(task =>
+    task.dueDate && task.dueDate < today
+  );
+
+  const highPriority = activeTasks.filter(
+    task => task.priority === "High"
+  );
+
+  // NEW: Read Calendar Management events
+  const calendarData = getCalendarData();
+
+  return {
+    today,
+    version: PCC_CONFIG.version,
+
+    // Existing dashboard data
+    stats: data.stats,
+    categories: data.categories,
+    tasks: data.tasks,
+
+    // NEW: Calendar events for Overview
+    calendarEvents: calendarData.events,
+
+    // Existing insights
+    insights: {
+      overdue,
+      upcoming: upcoming.slice(0, 5),
+      highPriority,
+      upcomingCount: upcoming.length,
+      highPriorityCount: highPriority.length
+    }
+  };
+}
+
+
+/* =====================================================
+   PCC v1.3 — ADVANCED SETTINGS MANAGEMENT
+   Existing sheet structure:
+   Column A: Setting_Key
+   Column B: Setting_Value
+===================================================== */
+
+const SETTINGS_CORE_KEYS = [
+  "SYSTEM_NAME",
+  "VERSION",
+  "TIMEZONE",
+  "CURRENCY",
+  "OWNER",
+  "STATUS"
+];
+
+// Read all settings
+function getSettingsData() {
+  const sheet =getDatabase().getSheetByName("Settings");
+  if (!sheet) throw new Error("Settings sheet not found.");
+
+  const values = sheet.getDataRange().getValues();
+  const settings = [];
+
+  for (let i = 1; i < values.length; i++) {
+    const key = String(values[i][0] || "").trim();
+    if (!key) continue;
+
+    settings.push({
+      key: key,
+      value: String(values[i][1] ?? ""),
+      core: SETTINGS_CORE_KEYS.includes(key)
+    });
+  }
+
+  return {
+    success: true,
+    appVersion: PCC_CONFIG.version,
+    settings: settings,
+    total: settings.length
+  };
+}
+
+// Validate setting key and value
+function validateSetting(key, value) {
+  key = String(key || "").trim().toUpperCase();
+  value = String(value ?? "").trim();
+
+  if (!/^[A-Z][A-Z0-9_]{1,49}$/.test(key)) {
+    throw new Error("Setting key must use 2–50 characters: A-Z, 0-9 and underscore.");
+  }
+
+  if (!value) throw new Error("Setting value cannot be empty.");
+  if (value.length > 500) throw new Error("Setting value must not exceed 500 characters.");
+
+  if (key === "TIMEZONE") {
+    try {
+      Utilities.formatDate(new Date(), value, "yyyy-MM-dd HH:mm:ss");
+    } catch (error) {
+      throw new Error("Invalid timezone. Example: Asia/Kuala_Lumpur");
+    }
+  }
+
+  if (key === "CURRENCY" && !/^[A-Z]{3}$/.test(value)) {
+    throw new Error("Currency must be a 3-letter code, for example MYR.");
+  }
+
+  if (key === "STATUS") {
+    const allowed = ["INITIALIZED", "ACTIVE", "MAINTENANCE", "INACTIVE"];
+    if (!allowed.includes(value.toUpperCase())) {
+      throw new Error("Allowed status: INITIALIZED, ACTIVE, MAINTENANCE, INACTIVE.");
+    }
+    value = value.toUpperCase();
+  }
+
+  if (key === "VERSION" && !/^[0-9]+(\.[0-9]+)?$/.test(value)) {
+    throw new Error("Database VERSION must be a number, for example 1 or 1.1.");
+  }
+
+  return { key: key, value: value };
+}
+
+// Add or update a setting
+function saveSetting(key, value, confirmed) {
+  const setting = validateSetting(key, value);
+
+  if (SETTINGS_CORE_KEYS.includes(setting.key) && confirmed !== true) {
+    throw new Error("Confirmation is required before changing a core setting.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName("Settings");
+    if (!sheet) throw new Error("Settings sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+    let foundRow = -1;
+    let oldValue = "";
+
+    for (let i = 1; i < values.length; i++) {
+      const existingKey = String(values[i][0] || "").trim().toUpperCase();
+
+      if (existingKey === setting.key) {
+        if (foundRow !== -1) {
+          throw new Error("Duplicate setting key detected: " + setting.key);
+        }
+        foundRow = i + 1;
+        oldValue = String(values[i][1] ?? "");
+      }
+    }
+
+    if (foundRow !== -1) {
+      sheet.getRange(foundRow, 2).setValue(setting.value);
+      logActivity(
+        "UPDATE_SETTING",
+        setting.key + " | " + oldValue + " → " + setting.value
+      );
+      return { success: true, action: "updated", key: setting.key };
+    }
+
+    sheet.appendRow([setting.key, setting.value]);
+    logActivity("ADD_SETTING", setting.key + " = " + setting.value);
+    return { success: true, action: "added", key: setting.key };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Delete custom settings only
+function deleteSetting(key, confirmed) {
+  key = String(key || "").trim().toUpperCase();
+
+  if (!key) throw new Error("Setting key is required.");
+  if (SETTINGS_CORE_KEYS.includes(key)) {
+    throw new Error("Core settings cannot be deleted.");
+  }
+  if (confirmed !== true) {
+    throw new Error("Confirmation is required before deleting a setting.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName("Settings");
+    if (!sheet) throw new Error("Settings sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0] || "").trim().toUpperCase() === key) {
+        const oldValue = String(values[i][1] ?? "");
+        sheet.deleteRow(i + 1);
+        logActivity("DELETE_SETTING", key + " = " + oldValue);
+        return { success: true, key: key };
+      }
+    }
+
+    throw new Error("Setting not found: " + key);
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// WEB APP ENTRY POINT
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile("Index")
+    .setTitle("Personal Command Center")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+function testSettingsOutput() {
+  const result = getSettingsData();
+
+  console.log(JSON.stringify(result, null, 2));
+
+  return result;
+}
+
+function testAddCustomSetting() {
+  const result = saveSetting(
+    "PCC_TEST",
+    "SETTINGS MODULE WORKING",
+    false
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testUpdateCustomSetting() {
+  const result = saveSetting(
+    "PCC_TEST",
+    "SETTINGS UPDATE WORKING",
+    false
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testDeleteCustomSetting() {
+  const result = deleteSetting(
+    "PCC_TEST",
+    true
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+/* =====================================================
+   PCC v1.3 — CALENDAR MANAGEMENT BACKEND
+   New sheet: Events
+   Existing sheets and data remain unchanged.
+===================================================== */
+
+const CALENDAR_CONFIG = {
+  sheetName: "Events",
+  headers: [
+    "Event_ID",
+    "Title",
+    "Category",
+    "Start_DateTime",
+    "End_DateTime",
+    "Location",
+    "Notes",
+    "Status",
+    "CreatedAt",
+    "UpdatedAt"
+  ],
+  categories: [
+    "Class",
+    "Personal",
+    "Study",
+    "Business",
+    "Others"
+  ],
+  statuses: [
+    "Planned",
+    "Completed",
+    "Cancelled"
+  ]
+};
+
+// Create Events sheet only if it does not exist.
+// Safe to run repeatedly.
+function setupCalendarSheet() {
+  const ss = getDatabase();
+  let sheet = ss.getSheetByName(CALENDAR_CONFIG.sheetName);
+
+  if (sheet) {
+    const existingHeaders = sheet
+      .getRange(1, 1, 1, CALENDAR_CONFIG.headers.length)
+      .getValues()[0];
+
+    const matches = CALENDAR_CONFIG.headers.every(
+      (header, index) => String(existingHeaders[index]) === header
+    );
+
+    if (!matches) {
+      throw new Error(
+        "Events sheet exists but its headers do not match. No changes made."
+      );
+    }
+
+    return {
+      success: true,
+      message: "Events sheet already exists.",
+      created: false
+    };
+  }
+
+  sheet = ss.insertSheet(CALENDAR_CONFIG.sheetName);
+  sheet.getRange(1, 1, 1, CALENDAR_CONFIG.headers.length)
+    .setValues([CALENDAR_CONFIG.headers]);
+
+  sheet.setFrozenRows(1);
+
+  logActivity(
+    "CREATE_CALENDAR_SHEET",
+    "Calendar Events sheet created."
+  );
+
+  return {
+    success: true,
+    message: "Events sheet created successfully.",
+    created: true
+  };
+}
+
+// Validate local datetime format: yyyy-MM-ddTHH:mm
+function validateCalendarDateTime(value, fieldName) {
+  const input = String(value || "").trim();
+
+  const match = input.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
+  );
+
+  if (!match) {
+    throw new Error(
+      fieldName + " must use YYYY-MM-DDTHH:mm format."
+    );
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    hour > 23 ||
+    minute > 59
+  ) {
+    throw new Error("Invalid " + fieldName + ".");
+  }
+
+  return input;
+}
+
+// Validate calendar event
+function validateCalendarEvent(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Invalid event data.");
+  }
+
+  const title = String(data.title || "").trim();
+  const category = String(data.category || "").trim();
+  const location = String(data.location || "").trim();
+  const notes = String(data.notes || "").trim();
+
+  if (!title || title.length > 200) {
+    throw new Error("Event title is required (maximum 200 characters).");
+  }
+
+  if (!CALENDAR_CONFIG.categories.includes(category)) {
+    throw new Error("Invalid event category.");
+  }
+
+  if (location.length > 200) {
+    throw new Error("Location must not exceed 200 characters.");
+  }
+
+  if (notes.length > 2000) {
+    throw new Error("Notes must not exceed 2000 characters.");
+  }
+
+  const startDateTime = validateCalendarDateTime(
+    data.startDateTime,
+    "Start date and time"
+  );
+
+  const endDateTime = validateCalendarDateTime(
+    data.endDateTime,
+    "End date and time"
+  );
+
+  if (endDateTime <= startDateTime) {
+    throw new Error("End time must be after start time.");
+  }
+
+  const status = CALENDAR_CONFIG.statuses.includes(data.status)
+    ? data.status
+    : "Planned";
+
+  return {
+    title,
+    category,
+    startDateTime,
+    endDateTime,
+    location,
+    notes,
+    status
+  };
+}
+
+// Read all calendar events
+function getCalendarData() {
+  const sheet = getDatabase().getSheetByName(
+    CALENDAR_CONFIG.sheetName
+  );
+
+  if (!sheet) {
+    throw new Error(
+      "Events sheet not found. Run setupCalendarSheet() first."
+    );
+  }
+
+  const values = sheet.getDataRange().getValues();
+
+  const events = values.slice(1)
+    .filter(row => row[0])
+    .map(row => ({
+      id: String(row[0]),
+      title: String(row[1] || ""),
+      category: String(row[2] || ""),
+      startDateTime: calendarDateToString(row[3]),
+      endDateTime: calendarDateToString(row[4]),
+      location: String(row[5] || ""),
+      notes: String(row[6] || ""),
+      status: String(row[7] || "Planned"),
+      createdAt: calendarTimestampToString(row[8]),
+      updatedAt: calendarTimestampToString(row[9])
+    }))
+    .sort((a, b) =>
+      a.startDateTime.localeCompare(b.startDateTime)
+    );
+
+  return {
+    success: true,
+    events: events,
+    total: events.length,
+    categories: CALENDAR_CONFIG.categories,
+    statuses: CALENDAR_CONFIG.statuses,
+    timezone: PCC_CONFIG.timezone
+  };
+}
+
+// Convert stored datetime to local string
+function calendarDateToString(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "yyyy-MM-dd'T'HH:mm"
+    );
+  }
+
+  return String(value);
+}
+
+// Convert timestamp to readable string
+function calendarTimestampToString(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "dd/MM/yyyy HH:mm:ss"
+    );
+  }
+
+  return String(value);
+}
+
+// Add calendar event
+function addCalendarEvent(data) {
+  const event = validateCalendarEvent(data);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) {
+      throw new Error("Events sheet not found.");
+    }
+
+    const id = "EVENT-" +
+      Utilities.getUuid().slice(0, 8).toUpperCase();
+
+    const now = new Date();
+
+    sheet.appendRow([
+      id,
+      event.title,
+      event.category,
+      event.startDateTime,
+      event.endDateTime,
+      event.location,
+      event.notes,
+      event.status,
+      now,
+      now
+    ]);
+
+    logActivity(
+      "ADD_EVENT",
+      id + " - " + event.title
+    );
+
+    return {
+      success: true,
+      id: id,
+      message: "Event added successfully."
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Update calendar event
+function updateCalendarEvent(eventId, data) {
+  if (!eventId) throw new Error("Event ID is required.");
+
+  const event = validateCalendarEvent(data);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) throw new Error("Events sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(eventId)) {
+        sheet.getRange(i + 1, 2, 1, 9).setValues([[
+          event.title,
+          event.category,
+          event.startDateTime,
+          event.endDateTime,
+          event.location,
+          event.notes,
+          event.status,
+          values[i][8],
+          new Date()
+        ]]);
+
+        logActivity(
+          "EDIT_EVENT",
+          eventId + " - " + event.title
+        );
+
+        return {
+          success: true,
+          message: "Event updated successfully."
+        };
+      }
+    }
+
+    throw new Error("Event not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Update event status
+function updateCalendarEventStatus(eventId, newStatus) {
+  if (!eventId) throw new Error("Event ID is required.");
+
+  if (!CALENDAR_CONFIG.statuses.includes(newStatus)) {
+    throw new Error("Invalid event status.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) throw new Error("Events sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(eventId)) {
+        sheet.getRange(i + 1, 8).setValue(newStatus);
+        sheet.getRange(i + 1, 10).setValue(new Date());
+
+        logActivity(
+          "UPDATE_EVENT_STATUS",
+          eventId + " - " + newStatus
+        );
+
+        return { success: true };
+      }
+    }
+
+    throw new Error("Event not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Delete event
+function deleteCalendarEvent(eventId, confirmed) {
+  if (!eventId) throw new Error("Event ID is required.");
+
+  if (confirmed !== true) {
+    throw new Error("Confirmation is required before deleting an event.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      CALENDAR_CONFIG.sheetName
+    );
+
+    if (!sheet) throw new Error("Events sheet not found.");
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(eventId)) {
+        const title = String(values[i][1] || "");
+
+        sheet.deleteRow(i + 1);
+
+        logActivity(
+          "DELETE_EVENT",
+          eventId + " - " + title
+        );
+
+        return {
+          success: true,
+          message: "Event deleted successfully."
+        };
+      }
+    }
+
+    throw new Error("Event not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Calendar summary for dashboard integration
+function getCalendarSummary() {
+  const result = getCalendarData();
+
+  const today = Utilities.formatDate(
+    new Date(),
+    PCC_CONFIG.timezone,
+    "yyyy-MM-dd"
+  );
+
+  const activeEvents = result.events.filter(
+    event => event.status !== "Cancelled"
+  );
+
+  const todayEvents = activeEvents.filter(
+    event => event.startDateTime.slice(0, 10) === today
+  );
+
+  const upcomingEvents = activeEvents.filter(
+    event => event.startDateTime.slice(0, 10) > today
+  );
+
+  return {
+    success: true,
+    today: today,
+    total: result.total,
+    todayCount: todayEvents.length,
+    upcomingCount: upcomingEvents.length,
+    todayEvents: todayEvents,
+    upcomingEvents: upcomingEvents.slice(0, 5)
+  };
+}
+
+// Backend test: create Events sheet
+function testCalendarSetup() {
+  const result = setupCalendarSheet();
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+// Backend test: read calendar
+function testCalendarOutput() {
+  const result = getCalendarData();
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testAddCalendarEvent() {
+  const result = addCalendarEvent({
+    title: "PCC CALENDAR TEST",
+    category: "Personal",
+    startDateTime: "2026-12-14T10:00",
+    endDateTime: "2026-12-14T11:00",
+    location: "Test Location",
+    notes: "Testing PCC Calendar Backend",
+    status: "Planned"
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testCalendarRead() {
+  const result = getCalendarData();
+
+  console.log(JSON.stringify(result, null, 2));
+
+  return result;
+}
+
+function testUpdateCalendarEvent() {
+  const result = updateCalendarEvent(
+    "EVENT-10DC0AA3",
+    {
+      title: "PCC CALENDAR TEST EDITED",
+      category: "Study",
+      startDateTime: "2026-12-14T14:00",
+      endDateTime: "2026-12-14T15:00",
+      location: "Study Room",
+      notes: "Calendar update test successful",
+      status: "Planned"
+    }
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testUpdateCalendarEventStatus() {
+  const result = updateCalendarEventStatus(
+    "EVENT-10DC0AA3",
+    "Completed"
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testDeleteCalendarEvent() {
+  const result = deleteCalendarEvent(
+    "EVENT-10DC0AA3",
+    true
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+  return result;
+}
+
+function testCalendarActivityLog() {
+  const result = getActivityTimeline(20);
+
+  const calendarActivities = result.filter(item =>
+    [
+      "CREATE_CALENDAR_SHEET",
+      "ADD_EVENT",
+      "EDIT_EVENT",
+      "UPDATE_EVENT_STATUS",
+      "DELETE_EVENT"
+    ].includes(item.activity)
+  );
+
+  console.log(
+    JSON.stringify(calendarActivities, null, 2)
+  );
+
+  return calendarActivities;
+}
+
+function testDashboardCalendarIntegration() {
+  const result = getSmartDashboardData();
+
+  const output = {
+    version: result.version,
+    taskCount: result.tasks.length,
+    calendarEventCount: result.calendarEvents.length,
+    calendarEvents: result.calendarEvents
+  };
+
+  console.log(JSON.stringify(output, null, 2));
+
+  return output;
+}
+
+/* =====================================================
+   PCC v1.3 — ACADEMIC MANAGEMENT DATABASE SETUP
+   Creates 6 Academic sheets safely.
+   Existing sheets and data remain unchanged.
+===================================================== */
+
+const ACADEMIC_SHEET_CONFIG = {
+  sheets: [
+    {
+      name: "Academic_Subjects",
+      headers: [
+        "Subject_ID",
+        "Subject_Code",
+        "Subject_Name",
+        "Lecturer",
+        "Credit_Hours",
+        "Semester",
+        "Academic_Year",
+        "Status",
+        "Notes",
+        "CreatedAt",
+        "UpdatedAt"
+      ]
+    },
+    {
+      name: "Academic_Schedule",
+      headers: [
+        "Schedule_ID",
+        "Subject_ID",
+        "Day_Of_Week",
+        "Start_Time",
+        "End_Time",
+        "Location",
+        "Effective_From",
+        "Effective_To",
+        "Status",
+        "Notes",
+        "CreatedAt",
+        "UpdatedAt"
+      ]
+    },
+    {
+      name: "Academic_Assignments",
+      headers: [
+        "Assignment_ID",
+        "Subject_ID",
+        "Title",
+        "Description",
+        "Assigned_Date",
+        "Due_Date",
+        "Priority",
+        "Status",
+        "CompletedAt",
+        "Notes",
+        "CreatedAt",
+        "UpdatedAt"
+      ]
+    },
+    {
+      name: "Academic_Progress",
+      headers: [
+        "Progress_ID",
+        "Subject_ID",
+        "Study_Date",
+        "Topic",
+        "Activity_Type",
+        "Duration_Minutes",
+        "Progress_Percent",
+        "Notes",
+        "CreatedAt"
+      ]
+    },
+    {
+      name: "Academic_Reminders",
+      headers: [
+        "Reminder_ID",
+        "Reminder_Type",
+        "Title",
+        "Related_Type",
+        "Related_ID",
+        "Target_DateTime",
+        "Reminder_DateTime",
+        "Status",
+        "Notes",
+        "CreatedAt",
+        "UpdatedAt"
+      ]
+    },
+    {
+      name: "Academic_Calendar_Links",
+      headers: [
+        "Link_ID",
+        "Source_Type",
+        "Source_ID",
+        "Event_ID",
+        "CreatedAt"
+      ]
+    }
+  ]
+};
+
+
+/* =====================================================
+   VALIDATE EXISTING ACADEMIC SHEETS
+===================================================== */
+
+function validateAcademicSheetHeaders(sheet, config) {
+  const expected = config.headers;
+
+  const actual = sheet
+    .getRange(1, 1, 1, expected.length)
+    .getValues()[0];
+
+  const matches = expected.every(
+    (header, index) =>
+      String(actual[index] || "").trim() === header
+  );
+
+  return {
+    valid: matches,
+    expected: expected,
+    actual: actual
+  };
+}
+
+
+/* =====================================================
+   SETUP ACADEMIC DATABASE
+   Safe to run repeatedly.
+===================================================== */
+
+function setupAcademicSheets() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const ss = getDatabase();
+    const configs = ACADEMIC_SHEET_CONFIG.sheets;
+
+    // STEP 1: Validate all existing sheets first.
+    // No sheet is created if an existing header is invalid.
+
+    const existingSheets = [];
+
+    configs.forEach(config => {
+      const sheet = ss.getSheetByName(config.name);
+
+      if (sheet) {
+        const result = validateAcademicSheetHeaders(
+          sheet,
+          config
+        );
+
+        if (!result.valid) {
+          throw new Error(
+            "Header mismatch in " + config.name +
+            ". No new sheets were created. " +
+            "Please inspect this sheet manually."
+          );
+        }
+
+        existingSheets.push(config.name);
+      }
+    });
+
+    // STEP 2: Create missing sheets only.
+
+    const createdSheets = [];
+
+    configs.forEach(config => {
+      if (ss.getSheetByName(config.name)) {
+        return;
+      }
+
+      const sheet = ss.insertSheet(config.name);
+
+      sheet.getRange(
+        1,
+        1,
+        1,
+        config.headers.length
+      ).setValues([config.headers]);
+
+      sheet.setFrozenRows(1);
+
+      createdSheets.push(config.name);
+    });
+
+    // STEP 3: Record creation in existing Activity_Log.
+
+    if (createdSheets.length > 0) {
+      logActivity(
+        "CREATE_ACADEMIC_SHEETS",
+        createdSheets.join(", ")
+      );
+    }
+
+    return {
+      success: true,
+      message: "Academic database setup completed.",
+      createdSheets: createdSheets,
+      existingSheets: existingSheets,
+      totalSheets: configs.length
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
+/* =====================================================
+   READ ACADEMIC DATABASE STATUS
+   Read-only. Does not modify data.
+===================================================== */
+
+function getAcademicDatabaseStatus() {
+  const ss = getDatabase();
+
+  const results = ACADEMIC_SHEET_CONFIG.sheets.map(
+    config => {
+      const sheet = ss.getSheetByName(config.name);
+
+      if (!sheet) {
+        return {
+          name: config.name,
+          exists: false,
+          validHeaders: false,
+          records: 0
+        };
+      }
+
+      const validation = validateAcademicSheetHeaders(
+        sheet,
+        config
+      );
+
+      return {
+        name: config.name,
+        exists: true,
+        validHeaders: validation.valid,
+        records: Math.max(sheet.getLastRow() - 1, 0)
+      };
+    }
+  );
+
+  return {
+    success: true,
+    appVersion: PCC_CONFIG.version,
+    totalSheets: results.length,
+    existingSheets: results.filter(
+      item => item.exists
+    ).length,
+    validSheets: results.filter(
+      item => item.exists && item.validHeaders
+    ).length,
+    totalRecords: results.reduce(
+      (sum, item) => sum + item.records,
+      0
+    ),
+    sheets: results
+  };
+}
+
+
+/* =====================================================
+   DATABASE READINESS TEST
+   Read-only. Does not create sample records.
+===================================================== */
+
+function testAcademicDatabaseReadiness() {
+  const result = getAcademicDatabaseStatus();
+
+  const failed = result.sheets.filter(
+    item => !item.exists || !item.validHeaders
+  );
+
+  if (failed.length > 0) {
+    throw new Error(
+      "Academic database test failed: " +
+      failed.map(item => item.name).join(", ")
+    );
+  }
+
+  const output = {
+    success: true,
+    message: "All Academic database sheets passed.",
+    appVersion: result.appVersion,
+    totalSheets: result.totalSheets,
+    validSheets: result.validSheets,
+    totalRecords: result.totalRecords,
+    sheets: result.sheets
+  };
+
+  console.log(JSON.stringify(output, null, 2));
+
+  return output;
+}
+
+/* =====================================================
+   PCC v1.3 — ACADEMIC SUBJECTS MANAGEMENT
+   CRUD + ARCHIVE
+===================================================== */
+
+const ACADEMIC_SUBJECT_STATUS = [
+  "Active",
+  "Archived"
+];
+
+
+/* VALIDATE SUBJECT DATA */
+
+function validateAcademicSubject(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Invalid subject data.");
+  }
+
+  const subjectCode = String(
+    data.subjectCode || ""
+  ).trim().toUpperCase();
+
+  const subjectName = String(
+    data.subjectName || ""
+  ).trim();
+
+  const lecturer = String(
+    data.lecturer || ""
+  ).trim();
+
+  const semester = String(
+    data.semester || ""
+  ).trim();
+
+  const academicYear = String(
+    data.academicYear || ""
+  ).trim();
+
+  const notes = String(
+    data.notes || ""
+  ).trim();
+
+  const creditHours =
+    data.creditHours === "" ||
+    data.creditHours === null ||
+    data.creditHours === undefined
+      ? ""
+      : Number(data.creditHours);
+
+  if (!subjectCode || subjectCode.length > 50) {
+    throw new Error(
+      "Subject code is required (maximum 50 characters)."
+    );
+  }
+
+  if (!/^[A-Z0-9_-]+$/.test(subjectCode)) {
+    throw new Error(
+      "Subject code may only contain A-Z, 0-9, underscore and hyphen."
+    );
+  }
+
+  if (!subjectName || subjectName.length > 200) {
+    throw new Error(
+      "Subject name is required (maximum 200 characters)."
+    );
+  }
+
+  if (lecturer.length > 200) {
+    throw new Error("Lecturer name is too long.");
+  }
+
+  if (semester.length > 50) {
+    throw new Error("Semester must not exceed 50 characters.");
+  }
+
+  if (academicYear.length > 20) {
+    throw new Error("Academic year must not exceed 20 characters.");
+  }
+
+  if (notes.length > 2000) {
+    throw new Error("Notes must not exceed 2000 characters.");
+  }
+
+  if (
+    creditHours !== "" &&
+    (
+      !Number.isFinite(creditHours) ||
+      creditHours < 0 ||
+      creditHours > 100
+    )
+  ) {
+    throw new Error("Invalid credit hours.");
+  }
+
+  const status = data.status || "Active";
+
+  if (!ACADEMIC_SUBJECT_STATUS.includes(status)) {
+    throw new Error("Invalid subject status.");
+  }
+
+  return {
+    subjectCode,
+    subjectName,
+    lecturer,
+    creditHours,
+    semester,
+    academicYear,
+    status,
+    notes
+  };
+}
+
+
+/* CHECK DUPLICATE SUBJECT CODE */
+
+function checkAcademicSubjectCode(
+  sheet,
+  subjectCode,
+  excludeSubjectId
+) {
+  const values = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < values.length; i++) {
+    const existingCode = String(
+      values[i][1] || ""
+    ).trim().toUpperCase();
+
+    const existingId = String(
+      values[i][0] || ""
+    );
+
+    if (
+      existingCode === subjectCode &&
+      existingId !== String(excludeSubjectId || "")
+    ) {
+      throw new Error(
+        "Subject code already exists: " + subjectCode
+      );
+    }
+  }
+}
+
+
+/* GET ALL SUBJECTS */
+
+function getAcademicSubjects() {
+  const ss = getDatabase();
+
+  const sheet = ss.getSheetByName(
+    "Academic_Subjects"
+  );
+
+  if (!sheet) {
+    throw new Error("Academic_Subjects sheet not found.");
+  }
+
+  const validation = validateAcademicSheetHeaders(
+    sheet,
+    ACADEMIC_SHEET_CONFIG.sheets.find(
+      item => item.name === "Academic_Subjects"
+    )
+  );
+
+  if (!validation.valid) {
+    throw new Error("Academic_Subjects headers are invalid.");
+  }
+
+  const values = sheet.getDataRange().getValues();
+
+  const subjects = values.slice(1)
+    .filter(row => row[0])
+    .map(row => ({
+      id: String(row[0]),
+      subjectCode: String(row[1] || ""),
+      subjectName: String(row[2] || ""),
+      lecturer: String(row[3] || ""),
+      creditHours: row[4] === "" ? "" : Number(row[4]),
+      semester: String(row[5] || ""),
+      academicYear: String(row[6] || ""),
+      status: String(row[7] || "Active"),
+      notes: String(row[8] || ""),
+      createdAt: calendarTimestampToString(row[9]),
+      updatedAt: calendarTimestampToString(row[10])
+    }));
+
+  return {
+    success: true,
+    subjects,
+    total: subjects.length,
+    active: subjects.filter(
+      item => item.status === "Active"
+    ).length,
+    archived: subjects.filter(
+      item => item.status === "Archived"
+    ).length
+  };
+}
+
+
+/* ADD SUBJECT */
+
+function addAcademicSubject(data) {
+  const subject = validateAcademicSubject(data);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      "Academic_Subjects"
+    );
+
+    if (!sheet) {
+      throw new Error("Academic_Subjects sheet not found.");
+    }
+
+    checkAcademicSubjectCode(
+      sheet,
+      subject.subjectCode,
+      ""
+    );
+
+    const id = "SUB-" +
+      Utilities.getUuid().slice(0, 8).toUpperCase();
+
+    const now = new Date();
+
+    sheet.appendRow([
+      id,
+      subject.subjectCode,
+      subject.subjectName,
+      subject.lecturer,
+      subject.creditHours,
+      subject.semester,
+      subject.academicYear,
+      subject.status,
+      subject.notes,
+      now,
+      now
+    ]);
+
+    logActivity(
+      "ADD_ACADEMIC_SUBJECT",
+      id + " - " + subject.subjectCode
+    );
+
+    return {
+      success: true,
+      id,
+      message: "Subject added successfully."
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
+/* UPDATE SUBJECT */
+
+function updateAcademicSubject(subjectId, data) {
+  if (!subjectId) {
+    throw new Error("Subject ID is required.");
+  }
+
+  const subject = validateAcademicSubject(data);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      "Academic_Subjects"
+    );
+
+    if (!sheet) {
+      throw new Error("Academic_Subjects sheet not found.");
+    }
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(subjectId)) {
+
+        if (String(values[i][7]) === "Archived") {
+          throw new Error(
+            "Archived subjects cannot be edited."
+          );
+        }
+
+        checkAcademicSubjectCode(
+          sheet,
+          subject.subjectCode,
+          subjectId
+        );
+
+        sheet.getRange(i + 1, 2, 1, 10).setValues([[
+          subject.subjectCode,
+          subject.subjectName,
+          subject.lecturer,
+          subject.creditHours,
+          subject.semester,
+          subject.academicYear,
+          subject.status,
+          subject.notes,
+          values[i][9],
+          new Date()
+        ]]);
+
+        logActivity(
+          "EDIT_ACADEMIC_SUBJECT",
+          subjectId + " - " + subject.subjectCode
+        );
+
+        return {
+          success: true,
+          message: "Subject updated successfully."
+        };
+      }
+    }
+
+    throw new Error("Subject not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
+/* ARCHIVE SUBJECT */
+
+function archiveAcademicSubject(subjectId) {
+  if (!subjectId) {
+    throw new Error("Subject ID is required.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getDatabase().getSheetByName(
+      "Academic_Subjects"
+    );
+
+    if (!sheet) {
+      throw new Error("Academic_Subjects sheet not found.");
+    }
+
+    const values = sheet.getDataRange().getValues();
+
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][0]) === String(subjectId)) {
+
+        if (String(values[i][7]) === "Archived") {
+          return {
+            success: true,
+            message: "Subject is already archived."
+          };
+        }
+
+        sheet.getRange(i + 1, 8).setValue("Archived");
+        sheet.getRange(i + 1, 11).setValue(new Date());
+
+        logActivity(
+          "ARCHIVE_ACADEMIC_SUBJECT",
+          subjectId + " - " + String(values[i][2])
+        );
+
+        return {
+          success: true,
+          message: "Subject archived successfully."
+        };
+      }
+    }
+
+    throw new Error("Subject not found.");
+
+  } finally {
+    lock.releaseLock();
+  }
+}function testGetAcademicSubjects() {
+  const result = getAcademicSubjects();
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testAddAcademicSubject() {
+  const result = addAcademicSubject({
+    subjectCode: "TEST001",
+    subjectName: "Test Academic Subject",
+    lecturer: "Test Lecturer",
+    creditHours: 3,
+    semester: "1",
+    academicYear: "2026",
+    status: "Active",
+    notes: "Temporary test record for PCC v1.3"
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testUpdateAcademicSubject() {
+  const result = updateAcademicSubject(
+    "SUB-72092233",
+    {
+      subjectCode: "TEST001",
+      subjectName: "Test Academic Subject Updated",
+      lecturer: "Updated Test Lecturer",
+      creditHours: 4,
+      semester: "2",
+      academicYear: "2026",
+      status: "Active",
+      notes: "Updated temporary test record"
+    }
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testArchiveAcademicSubject() {
+  const result = archiveAcademicSubject("SUB-72092233");
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyAcademicSubject() {
+  const result = getAcademicSubjects();
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function academicScheduleFormatTime_(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "HH:mm"
+    );
+  }
+
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
+
+  return String(value);
+}
+
+function academicScheduleFormatDate_(value) {
+  if (!value) return "";
+
+  if (value instanceof Date) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "yyyy-MM-dd"
+    );
+  }
+
+  return String(value);
+}
+
+function getAcademicSchedules() {
+  try {
+    const ss = getDatabase();
+
+    const scheduleSheet = ss.getSheetByName("Academic_Schedule");
+    const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+    if (!scheduleSheet || !subjectSheet) {
+      throw new Error("Academic sheets are missing.");
+    }
+
+    validateAcademicSheetHeaders(
+  scheduleSheet,
+  getAcademicSheetConfig_("Academic_Schedule")
+);
+
+validateAcademicSheetHeaders(
+  subjectSheet,
+  getAcademicSheetConfig_("Academic_Subjects")
+);
+
+    const scheduleLastRow = scheduleSheet.getLastRow();
+    const subjectLastRow = subjectSheet.getLastRow();
+
+    const subjectMap = {};
+
+    if (subjectLastRow > 1) {
+      const subjectRows = subjectSheet
+        .getRange(2, 1, subjectLastRow - 1, 11)
+        .getValues();
+
+      subjectRows.forEach(row => {
+        subjectMap[String(row[0])] = {
+          subjectCode: row[1],
+          subjectName: row[2],
+          status: row[7]
+        };
+      });
+    }
+
+    let schedules = [];
+
+    if (scheduleLastRow > 1) {
+      const rows = scheduleSheet
+        .getRange(2, 1, scheduleLastRow - 1, 12)
+        .getValues();
+
+      schedules = rows
+        .filter(row => row[0])
+        .map(row => {
+          const subject = subjectMap[String(row[1])] || {};
+
+          return {
+            id: row[0],
+            subjectId: row[1],
+            subjectCode: subject.subjectCode || "",
+            subjectName: subject.subjectName || "Unknown Subject",
+            subjectStatus: subject.status || "Unknown",
+            dayOfWeek: row[2],
+            startTime: academicScheduleFormatTime_(row[3]),
+            endTime: academicScheduleFormatTime_(row[4]),
+            location: row[5],
+            effectiveFrom: academicScheduleFormatDate_(row[6]),
+            effectiveTo: academicScheduleFormatDate_(row[7]),
+            status: row[8],
+            notes: row[9],
+            createdAt: calendarTimestampToString(row[10]),
+            updatedAt: calendarTimestampToString(row[11])
+          };
+        });
+    }
+
+    const active = schedules.filter(
+      item => item.status === "Active"
+    ).length;
+
+    const archived = schedules.filter(
+      item => item.status === "Archived"
+    ).length;
+
+    return {
+      success: true,
+      schedules: schedules,
+      total: schedules.length,
+      active: active,
+      archived: archived
+    };
+
+  } catch (error) {
+    console.error("getAcademicSchedules error: " + error.message);
+
+    return {
+      success: false,
+      message: error.message
+    };
+  }
+}
+
+function testGetAcademicSchedules() {
+  const result = getAcademicSchedules();
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testAcademicScheduleConfig() {
+  console.log(
+    "CONFIG KEYS: " +
+    JSON.stringify(Object.keys(ACADEMIC_SHEET_CONFIG))
+  );
+
+  console.log(
+    "SCHEDULE CONFIG: " +
+    JSON.stringify(ACADEMIC_SHEET_CONFIG["Academic_Schedule"])
+  );
+
+  console.log(
+    "SUBJECT CONFIG: " +
+    JSON.stringify(ACADEMIC_SHEET_CONFIG["Academic_Subjects"])
+  );
+}
+
+function inspectAcademicSheetConfig() {
+  console.log(
+    JSON.stringify(ACADEMIC_SHEET_CONFIG, null, 2)
+  );
+}
+
+function getAcademicSheetConfig_(sheetName) {
+  const config = ACADEMIC_SHEET_CONFIG.sheets.find(
+    item => item.name === sheetName
+  );
+
+  if (!config) {
+    throw new Error(
+      "Academic sheet configuration not found: " + sheetName
+    );
+  }
+
+  return config;
+}
+
+function testAddActiveScheduleSubject() {
+  const result = addAcademicSubject({
+    subjectCode: "TESTSCH001",
+    subjectName: "Test Class Schedule Subject",
+    lecturer: "Test Schedule Lecturer",
+    creditHours: 3,
+    semester: "1",
+    academicYear: "2026",
+    status: "Active",
+    notes: "Temporary active subject for Class Schedule testing"
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function validateAcademicScheduleData_(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Schedule data is required.");
+  }
+
+  const subjectId = String(data.subjectId || "").trim();
+  const dayOfWeek = String(data.dayOfWeek || "").trim();
+  const startTime = String(data.startTime || "").trim();
+  const endTime = String(data.endTime || "").trim();
+  const location = String(data.location || "").trim();
+  const effectiveFrom = String(data.effectiveFrom || "").trim();
+  const effectiveTo = String(data.effectiveTo || "").trim();
+  const notes = String(data.notes || "").trim();
+
+  if (!subjectId) {
+    throw new Error("Subject ID is required.");
+  }
+
+  const allowedDays = [
+    "Monday", "Tuesday", "Wednesday", "Thursday",
+    "Friday", "Saturday", "Sunday"
+  ];
+
+  if (!allowedDays.includes(dayOfWeek)) {
+    throw new Error("Invalid day of week.");
+  }
+
+  function validateTime_(value, fieldName) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+      throw new Error(fieldName + " must use HH:mm format.");
+    }
+
+    const parts = value.split(":").map(Number);
+    return parts[0] * 60 + parts[1];
+  }
+
+  const startMinutes = validateTime_(startTime, "Start time");
+  const endMinutes = validateTime_(endTime, "End time");
+
+  if (endMinutes <= startMinutes) {
+    throw new Error("End time must be later than start time.");
+  }
+
+  function parseDate_(value, fieldName) {
+    if (!value) return "";
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw new Error(fieldName + " must use YYYY-MM-DD format.");
+    }
+
+    const parts = value.split("-").map(Number);
+    const year = parts[0];
+    const month = parts[1];
+    const day = parts[2];
+
+    const date = new Date(year, month - 1, day, 12, 0, 0);
+
+    if (
+      date.getFullYear() !== year ||
+      date.getMonth() !== month - 1 ||
+      date.getDate() !== day
+    ) {
+      throw new Error(fieldName + " is not a valid date.");
+    }
+
+    return date;
+  }
+
+  const fromDate = parseDate_(effectiveFrom, "Effective from");
+  const toDate = parseDate_(effectiveTo, "Effective to");
+
+  if (toDate && !fromDate) {
+    throw new Error("Effective from is required when effective to is provided.");
+  }
+
+  if (fromDate && toDate && toDate < fromDate) {
+    throw new Error("Effective to cannot be earlier than effective from.");
+  }
+
+  if (location.length > 200) {
+    throw new Error("Location cannot exceed 200 characters.");
+  }
+
+  if (notes.length > 2000) {
+    throw new Error("Notes cannot exceed 2000 characters.");
+  }
+
+  return {
+    subjectId,
+    dayOfWeek,
+    startTime,
+    endTime,
+    location,
+    effectiveFrom: fromDate,
+    effectiveTo: toDate,
+    notes
+  };
+}
+
+
+function academicScheduleDateKey_(value) {
+  if (!value) return "";
+  if (value instanceof Date) {
+    return Utilities.formatDate(value, PCC_CONFIG.timezone, "yyyy-MM-dd");
+  }
+  return String(value).trim();
+}
+
+function getAcademicScheduleConflicts_(sheet, validated, excludeScheduleId, subjectRows) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  const rows = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+  const subjectMap = {};
+  (subjectRows || []).forEach(row => {
+    subjectMap[String(row[0])] = { subjectCode: String(row[1] || ""), subjectName: String(row[2] || "") };
+  });
+
+  const newFrom = academicScheduleDateKey_(validated.effectiveFrom);
+  const newTo = academicScheduleDateKey_(validated.effectiveTo);
+  const newStart = validated.startTime;
+  const newEnd = validated.endTime;
+
+  return rows.filter(row => {
+    if (!row[0] || String(row[8]) !== "Active") return false;
+    if (excludeScheduleId && String(row[0]) === String(excludeScheduleId)) return false;
+    if (String(row[2]) !== validated.dayOfWeek) return false;
+
+    const existingStart = academicScheduleFormatTime_(row[3]);
+    const existingEnd = academicScheduleFormatTime_(row[4]);
+    if (!(newStart < existingEnd && newEnd > existingStart)) return false;
+
+    const existingFrom = academicScheduleDateKey_(row[6]);
+    const existingTo = academicScheduleDateKey_(row[7]);
+    const startsBeforeOtherEnds = !newFrom || !existingTo || newFrom <= existingTo;
+    const otherStartsBeforeEnds = !existingFrom || !newTo || existingFrom <= newTo;
+    if (!(startsBeforeOtherEnds && otherStartsBeforeEnds)) return false;
+
+    return true;
+  }).map(row => {
+    const subject = subjectMap[String(row[1])] || {};
+    return {
+      id: String(row[0]),
+      subjectId: String(row[1]),
+      subjectCode: subject.subjectCode || "",
+      subjectName: subject.subjectName || "Unknown Subject",
+      dayOfWeek: String(row[2] || ""),
+      startTime: academicScheduleFormatTime_(row[3]),
+      endTime: academicScheduleFormatTime_(row[4]),
+      location: String(row[5] || ""),
+      effectiveFrom: academicScheduleDateKey_(row[6]),
+      effectiveTo: academicScheduleDateKey_(row[7])
+    };
+  });
+}
+
+function addAcademicSchedule(data, allowConflict) {
+  const lock = LockService.getScriptLock();
+
+  try {
+    const validated = validateAcademicScheduleData_(data);
+
+    lock.waitLock(10000);
+
+    const ss = getDatabase();
+
+    const scheduleSheet = ss.getSheetByName("Academic_Schedule");
+    const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+    if (!scheduleSheet || !subjectSheet) {
+      throw new Error("Required Academic sheets are missing.");
+    }
+
+    validateAcademicSheetHeaders(
+      scheduleSheet,
+      getAcademicSheetConfig_("Academic_Schedule")
+    );
+
+    validateAcademicSheetHeaders(
+      subjectSheet,
+      getAcademicSheetConfig_("Academic_Subjects")
+    );
+
+    // Verify that the subject exists and is Active.
+    const subjectLastRow = subjectSheet.getLastRow();
+
+    if (subjectLastRow < 2) {
+      throw new Error("No subjects are available.");
+    }
+
+    const subjectRows = subjectSheet
+      .getRange(2, 1, subjectLastRow - 1, 11)
+      .getValues();
+
+    const subject = subjectRows.find(
+      row => String(row[0]) === validated.subjectId
+    );
+
+    if (!subject) {
+      throw new Error("Subject ID does not exist.");
+    }
+
+    if (String(subject[7]).trim() !== "Active") {
+      throw new Error("Cannot create schedule for an inactive or archived subject.");
+    }
+
+    const conflicts = getAcademicScheduleConflicts_(
+      scheduleSheet, validated, "", subjectRows
+    );
+
+    if (conflicts.length && !allowConflict) {
+      return {
+        success: false,
+        conflict: true,
+        conflicts: conflicts,
+        message: "Schedule overlap detected. Confirmation is required before saving."
+      };
+    }
+
+    const now = new Date();
+    const scheduleId = "SCH-" + Utilities.getUuid().substring(0, 8).toUpperCase();
+
+    scheduleSheet.appendRow([
+      scheduleId,
+      validated.subjectId,
+      validated.dayOfWeek,
+      validated.startTime,
+      validated.endTime,
+      validated.location,
+      validated.effectiveFrom,
+      validated.effectiveTo,
+      "Active",
+      validated.notes,
+      now,
+      now
+    ]);
+
+    logActivity(
+      conflicts.length ? "CONFIRMED_OVERLAPPING_ACADEMIC_SCHEDULE" : "ADD_ACADEMIC_SCHEDULE",
+      "Created schedule " + scheduleId +
+      " for subject " + validated.subjectId +
+      (conflicts.length ? "; user confirmed overlap with: " + conflicts.map(item => item.id + " " + item.subjectCode + " " + item.dayOfWeek + " " + item.startTime + "-" + item.endTime).join("; ") : "")
+    );
+
+    return {
+      success: true,
+      id: scheduleId,
+      message: "Academic schedule added successfully."
+    };
+
+  } catch (error) {
+    console.error("addAcademicSchedule error: " + error.message);
+
+    return {
+      success: false,
+      message: error.message
+    };
+
+  } finally {
+    if (lock.hasLock()) {
+      lock.releaseLock();
+    }
+  }
+}
+
+function testAddAcademicSchedule() {
+  const result = addAcademicSchedule({
+    subjectId: "SUB-4CC160E5",
+    dayOfWeek: "Monday",
+    startTime: "08:30",
+    endTime: "10:00",
+    location: "Test Classroom",
+    effectiveFrom: "2026-12-14",
+    effectiveTo: "2026-12-31",
+    notes: "Temporary Class Schedule test"
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyAcademicSchedule() {
+  const result = getAcademicSchedules();
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function updateAcademicSchedule(scheduleId, data, allowConflict) {
+  const lock = LockService.getScriptLock();
+
+  try {
+    scheduleId = String(scheduleId || "").trim();
+
+    if (!scheduleId) {
+      throw new Error("Schedule ID is required.");
+    }
+
+    const validated = validateAcademicScheduleData_(data);
+
+    lock.waitLock(10000);
+
+    const ss = getDatabase();
+    const scheduleSheet = ss.getSheetByName("Academic_Schedule");
+    const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+    if (!scheduleSheet || !subjectSheet) {
+      throw new Error("Required Academic sheets are missing.");
+    }
+
+    validateAcademicSheetHeaders(
+      scheduleSheet,
+      getAcademicSheetConfig_("Academic_Schedule")
+    );
+
+    validateAcademicSheetHeaders(
+      subjectSheet,
+      getAcademicSheetConfig_("Academic_Subjects")
+    );
+
+    // Find existing schedule.
+    const lastRow = scheduleSheet.getLastRow();
+
+    if (lastRow < 2) {
+      throw new Error("Schedule record not found.");
+    }
+
+    const rows = scheduleSheet
+      .getRange(2, 1, lastRow - 1, 12)
+      .getValues();
+
+    const index = rows.findIndex(
+      row => String(row[0]) === scheduleId
+    );
+
+    if (index === -1) {
+      throw new Error("Schedule ID does not exist.");
+    }
+
+    const sheetRow = index + 2;
+    const existing = rows[index];
+
+    if (String(existing[8]) !== "Active") {
+      throw new Error("Archived schedules cannot be updated.");
+    }
+
+    // Verify linked subject is still Active.
+    const subjectLastRow = subjectSheet.getLastRow();
+
+    if (subjectLastRow < 2) {
+      throw new Error("No subjects are available.");
+    }
+
+    const subjects = subjectSheet
+      .getRange(2, 1, subjectLastRow - 1, 11)
+      .getValues();
+
+    const subject = subjects.find(
+      row => String(row[0]) === validated.subjectId
+    );
+
+    if (!subject) {
+      throw new Error("Subject ID does not exist.");
+    }
+
+    if (String(subject[7]).trim() !== "Active") {
+      throw new Error("Cannot assign schedule to an inactive subject.");
+    }
+
+    const conflicts = getAcademicScheduleConflicts_(
+      scheduleSheet, validated, scheduleId, subjects
+    );
+
+    if (conflicts.length && !allowConflict) {
+      return {
+        success: false,
+        conflict: true,
+        conflicts: conflicts,
+        message: "Schedule overlap detected. Confirmation is required before saving."
+      };
+    }
+
+    const now = new Date();
+
+    // Preserve CreatedAt and current Active status.
+    scheduleSheet.getRange(sheetRow, 2, 1, 11).setValues([[
+      validated.subjectId,
+      validated.dayOfWeek,
+      validated.startTime,
+      validated.endTime,
+      validated.location,
+      validated.effectiveFrom,
+      validated.effectiveTo,
+      "Active",
+      validated.notes,
+      existing[10],
+      now
+    ]]);
+
+    logActivity(
+      conflicts.length ? "CONFIRMED_OVERLAPPING_ACADEMIC_SCHEDULE" : "UPDATE_ACADEMIC_SCHEDULE",
+      "Updated schedule " + scheduleId +
+      (conflicts.length ? "; user confirmed overlap with: " + conflicts.map(item => item.id + " " + item.subjectCode + " " + item.dayOfWeek + " " + item.startTime + "-" + item.endTime).join("; ") : "")
+    );
+
+    return {
+      success: true,
+      message: "Academic schedule updated successfully."
+    };
+
+  } catch (error) {
+    console.error("updateAcademicSchedule error: " + error.message);
+
+    return {
+      success: false,
+      message: error.message
+    };
+
+  } finally {
+    if (lock.hasLock()) {
+      lock.releaseLock();
+    }
+  }
+}
+
+function testUpdateAcademicSchedule() {
+  const result = updateAcademicSchedule(
+    "SCH-914E0C61",
+    {
+      subjectId: "SUB-4CC160E5",
+      dayOfWeek: "Tuesday",
+      startTime: "09:00",
+      endTime: "10:30",
+      location: "Test Room B",
+      effectiveFrom: "2026-12-14",
+      effectiveTo: "2026-12-31",
+      notes: "Updated Class Schedule test"
+    }
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyUpdatedAcademicSchedule() {
+  const result = getAcademicSchedules();
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function archiveAcademicSchedule(scheduleId) {
+  const lock = LockService.getScriptLock();
+
+  try {
+    scheduleId = String(scheduleId || "").trim();
+
+    if (!scheduleId) {
+      throw new Error("Schedule ID is required.");
+    }
+
+    lock.waitLock(10000);
+
+    const ss = getDatabase();
+    const sheet = ss.getSheetByName("Academic_Schedule");
+
+    if (!sheet) {
+      throw new Error("Academic_Schedule sheet is missing.");
+    }
+
+    validateAcademicSheetHeaders(
+      sheet,
+      getAcademicSheetConfig_("Academic_Schedule")
+    );
+
+    const lastRow = sheet.getLastRow();
+
+    if (lastRow < 2) {
+      throw new Error("Schedule record not found.");
+    }
+
+    const rows = sheet
+      .getRange(2, 1, lastRow - 1, 12)
+      .getValues();
+
+    const index = rows.findIndex(
+      row => String(row[0]) === scheduleId
+    );
+
+    if (index === -1) {
+      throw new Error("Schedule ID does not exist.");
+    }
+
+    const sheetRow = index + 2;
+    const existingStatus = String(rows[index][8]);
+
+    if (existingStatus === "Archived") {
+      throw new Error("Schedule is already archived.");
+    }
+
+    if (existingStatus !== "Active") {
+      throw new Error("Invalid schedule status.");
+    }
+
+    const now = new Date();
+
+    // Column I = Status; Column L = UpdatedAt.
+    sheet.getRange(sheetRow, 9).setValue("Archived");
+    sheet.getRange(sheetRow, 12).setValue(now);
+
+    logActivity(
+      "ARCHIVE_ACADEMIC_SCHEDULE",
+      "Archived schedule " + scheduleId
+    );
+
+    return {
+      success: true,
+      message: "Academic schedule archived successfully."
+    };
+
+  } catch (error) {
+    console.error("archiveAcademicSchedule error: " + error.message);
+
+    return {
+      success: false,
+      message: error.message
+    };
+
+  } finally {
+    if (lock.hasLock()) {
+      lock.releaseLock();
+    }
+  }
+}
+
+
+function testArchiveAcademicSchedule() {
+  const result = archiveAcademicSchedule("SCH-914E0C61");
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyArchivedAcademicSchedule() {
+  const result = getAcademicSchedules();
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+/* ==========================================
+   ACADEMIC MODULE 3 — ASSIGNMENTS
+   PART 1: READ + VALIDATION
+========================================== */
+
+const ACADEMIC_ASSIGNMENT_PRIORITY = [
+  "Low",
+  "Medium",
+  "High",
+  "Urgent"
+];
+
+const ACADEMIC_ASSIGNMENT_STATUS = [
+  "Planned",
+  "In Progress",
+  "Completed",
+  "Cancelled"
+];
+
+/**
+ * Format tarikh untuk paparan.
+ */
+function academicAssignmentFormatDate_(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "yyyy-MM-dd"
+    );
+  }
+
+  return String(value).trim();
+}
+
+/**
+ * Format tarikh dan masa.
+ */
+function academicAssignmentFormatDateTime_(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "dd/MM/yyyy HH:mm:ss"
+    );
+  }
+
+  return String(value).trim();
+}
+
+/**
+ * Sahkan format tarikh YYYY-MM-DD.
+ */
+function validateAcademicAssignmentDate_(value, fieldName) {
+  const date = String(value || "").trim();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error(fieldName + " mesti menggunakan format YYYY-MM-DD.");
+  }
+
+  const parts = date.split("-").map(Number);
+  const parsed = new Date(parts[0], parts[1] - 1, parts[2]);
+
+  if (
+    parsed.getFullYear() !== parts[0] ||
+    parsed.getMonth() !== parts[1] - 1 ||
+    parsed.getDate() !== parts[2]
+  ) {
+    throw new Error(fieldName + " bukan tarikh yang sah.");
+  }
+
+  return date;
+}
+
+/**
+ * Validasi maklumat tugasan.
+ * Belum menyimpan sebarang data.
+ */
+function validateAcademicAssignmentData_(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Assignment data is required.");
+  }
+
+  const subjectId = String(data.subjectId || "").trim();
+  const title = String(data.title || "").trim();
+  const description = String(data.description || "").trim();
+  const assignedDate = validateAcademicAssignmentDate_(
+    data.assignedDate,
+    "Assigned Date"
+  );
+  const dueDate = validateAcademicAssignmentDate_(
+    data.dueDate,
+    "Due Date"
+  );
+
+  const priority = String(data.priority || "Medium").trim();
+  const status = String(data.status || "Planned").trim();
+  const notes = String(data.notes || "").trim();
+
+  if (!subjectId) {
+    throw new Error("Subject is required.");
+  }
+
+  if (!title || title.length > 200) {
+    throw new Error("Title wajib diisi dan maksimum 200 aksara.");
+  }
+
+  if (description.length > 5000) {
+    throw new Error("Description maksimum 5000 aksara.");
+  }
+
+  if (notes.length > 2000) {
+    throw new Error("Notes maksimum 2000 aksara.");
+  }
+
+  if (dueDate < assignedDate) {
+    throw new Error("Due Date tidak boleh lebih awal daripada Assigned Date.");
+  }
+
+  if (!ACADEMIC_ASSIGNMENT_PRIORITY.includes(priority)) {
+    throw new Error("Priority tidak sah.");
+  }
+
+  if (!ACADEMIC_ASSIGNMENT_STATUS.includes(status)) {
+    throw new Error("Status tidak sah.");
+  }
+
+  return {
+    subjectId: subjectId,
+    title: title,
+    description: description,
+    assignedDate: assignedDate,
+    dueDate: dueDate,
+    priority: priority,
+    status: status,
+    notes: notes
+  };
+}
+
+/**
+ * READ: Dapatkan semua tugasan akademik.
+ */
+function getAcademicAssignments() {
+  const ss = getDatabase();
+
+  const assignmentSheet = ss.getSheetByName("Academic_Assignments");
+  const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+  if (!assignmentSheet || !subjectSheet) {
+    throw new Error("Academic database sheet tidak lengkap.");
+  }
+
+  validateAcademicSheetHeaders(
+    assignmentSheet,
+    getAcademicSheetConfig_("Academic_Assignments")
+  );
+
+  validateAcademicSheetHeaders(
+    subjectSheet,
+    getAcademicSheetConfig_("Academic_Subjects")
+  );
+
+  const assignmentLastRow = assignmentSheet.getLastRow();
+  const subjectLastRow = subjectSheet.getLastRow();
+
+  const subjectMap = {};
+
+  if (subjectLastRow >= 2) {
+    const subjectRows = subjectSheet
+      .getRange(2, 1, subjectLastRow - 1, 11)
+      .getValues();
+
+    subjectRows.forEach(row => {
+      const id = String(row[0] || "").trim();
+
+      if (id) {
+        subjectMap[id] = {
+          subjectCode: String(row[1] || ""),
+          subjectName: String(row[2] || ""),
+          subjectStatus: String(row[7] || "")
+        };
+      }
+    });
+  }
+
+  const assignments = [];
+
+  if (assignmentLastRow >= 2) {
+    const rows = assignmentSheet
+      .getRange(2, 1, assignmentLastRow - 1, 12)
+      .getValues();
+
+    rows.forEach(row => {
+      const id = String(row[0] || "").trim();
+
+      if (!id) return;
+
+      const subjectId = String(row[1] || "").trim();
+      const subject = subjectMap[subjectId] || {};
+
+      assignments.push({
+        id: id,
+        subjectId: subjectId,
+        subjectCode: subject.subjectCode || "",
+        subjectName: subject.subjectName || "",
+        subjectStatus: subject.subjectStatus || "Unknown",
+        title: String(row[2] || ""),
+        description: String(row[3] || ""),
+        assignedDate: academicAssignmentFormatDate_(row[4]),
+        dueDate: academicAssignmentFormatDate_(row[5]),
+        priority: String(row[6] || ""),
+        status: String(row[7] || ""),
+        completedAt: academicAssignmentFormatDateTime_(row[8]),
+        notes: String(row[9] || ""),
+        createdAt: academicAssignmentFormatDateTime_(row[10]),
+        updatedAt: academicAssignmentFormatDateTime_(row[11])
+      });
+    });
+  }
+
+  const total = assignments.length;
+
+  return {
+    success: true,
+    assignments: assignments,
+    total: total,
+    planned: assignments.filter(x => x.status === "Planned").length,
+    inProgress: assignments.filter(x => x.status === "In Progress").length,
+    completed: assignments.filter(x => x.status === "Completed").length,
+    cancelled: assignments.filter(x => x.status === "Cancelled").length,
+    overdue: assignments.filter(x =>
+      x.status !== "Completed" &&
+      x.status !== "Cancelled" &&
+      x.dueDate &&
+      x.dueDate < Utilities.formatDate(
+        new Date(),
+        PCC_CONFIG.timezone,
+        "yyyy-MM-dd"
+      )
+    ).length
+  };
+}
+
+/**
+ * TEST: READ Assignments.
+ */
+function testGetAcademicAssignments() {
+  const result = getAcademicAssignments();
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function academicAssignmentParseDate_(dateString) {
+  const parts = String(dateString).split("-").map(Number);
+  // Simpan pada tengah hari untuk mengelakkan perubahan tarikh akibat zon masa.
+  return new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+}
+
+function addAcademicAssignment(data) {
+  const clean = validateAcademicAssignmentData_(data);
+  const lock = LockService.getScriptLock();
+
+  lock.waitLock(30000);
+
+  try {
+    const ss = getDatabase();
+    const assignmentSheet = ss.getSheetByName("Academic_Assignments");
+    const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+    if (!assignmentSheet || !subjectSheet) {
+      throw new Error("Academic database sheet tidak lengkap.");
+    }
+
+    validateAcademicSheetHeaders(
+      assignmentSheet,
+      getAcademicSheetConfig_("Academic_Assignments")
+    );
+
+    validateAcademicSheetHeaders(
+      subjectSheet,
+      getAcademicSheetConfig_("Academic_Subjects")
+    );
+
+    const subjectLastRow = subjectSheet.getLastRow();
+    if (subjectLastRow < 2) {
+      throw new Error("Subject tidak dijumpai.");
+    }
+
+    const subjectRows = subjectSheet
+      .getRange(2, 1, subjectLastRow - 1, 11)
+      .getValues();
+
+    const subject = subjectRows.find(row =>
+      String(row[0]).trim() === clean.subjectId
+    );
+
+    if (!subject) {
+      throw new Error("Subject ID tidak sah.");
+    }
+
+    if (String(subject[7]).trim() !== "Active") {
+      throw new Error("Assignment hanya boleh dikaitkan dengan subject Active.");
+    }
+
+    const now = new Date();
+    const assignmentId = "ASG-" +
+      Utilities.getUuid().substring(0, 8).toUpperCase();
+
+    const completedAt =
+      clean.status === "Completed" ? now : "";
+
+    const newRow = [
+      assignmentId,
+      clean.subjectId,
+      clean.title,
+      clean.description,
+      academicAssignmentParseDate_(clean.assignedDate),
+      academicAssignmentParseDate_(clean.dueDate),
+      clean.priority,
+      clean.status,
+      completedAt,
+      clean.notes,
+      now,
+      now
+    ];
+
+    assignmentSheet.appendRow(newRow);
+
+    logActivity(
+      "ADD_ACADEMIC_ASSIGNMENT",
+      "ID: " + assignmentId +
+      " | Title: " + clean.title +
+      " | Subject: " + String(subject[1])
+    );
+
+    return {
+      success: true,
+      message: "Academic assignment added successfully.",
+      assignmentId: assignmentId
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testAddAcademicAssignment() {
+  const result = addAcademicAssignment({
+    subjectId: "SUB-4CC160E5",
+    title: "TEST Assignment - Module 3",
+    description: "Temporary test record for Academic Assignments ADD validation.",
+    assignedDate: "2026-12-14",
+    dueDate: "2026-12-21",
+    priority: "High",
+    status: "Planned",
+    notes: "Temporary backend test. Keep until Module 3 verification is complete."
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyAcademicAssignment() {
+  const result = getAcademicAssignments();
+
+  const assignment = result.assignments.find(
+    item => item.id === "ASG-EB17B06E"
+  );
+
+  console.log(JSON.stringify({
+    success: result.success,
+    total: result.total,
+    assignmentFound: !!assignment,
+    assignment: assignment || null
+  }, null, 2));
+}
+
+function updateAcademicAssignment(assignmentId, data) {
+  const id = String(assignmentId || "").trim();
+  if (!id) throw new Error("Assignment ID diperlukan.");
+
+  const clean = validateAcademicAssignmentData_(data);
+  const lock = LockService.getScriptLock();
+
+  lock.waitLock(30000);
+
+  try {
+    const ss = getDatabase();
+    const assignmentSheet = ss.getSheetByName("Academic_Assignments");
+    const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+    validateAcademicSheetHeaders(
+      assignmentSheet,
+      getAcademicSheetConfig_("Academic_Assignments")
+    );
+
+    validateAcademicSheetHeaders(
+      subjectSheet,
+      getAcademicSheetConfig_("Academic_Subjects")
+    );
+
+    const lastRow = assignmentSheet.getLastRow();
+    if (lastRow < 2) throw new Error("Assignment tidak dijumpai.");
+
+    const rows = assignmentSheet.getRange(2, 1, lastRow - 1, 12).getValues();
+    const index = rows.findIndex(row => String(row[0]).trim() === id);
+
+    if (index === -1) throw new Error("Assignment ID tidak dijumpai.");
+
+    const rowNumber = index + 2;
+    const oldRow = rows[index];
+
+    if (String(oldRow[7]).trim() === "Cancelled") {
+      throw new Error("Assignment yang dibatalkan tidak boleh diedit.");
+    }
+
+    const subjectLastRow = subjectSheet.getLastRow();
+    const subjects = subjectLastRow >= 2
+      ? subjectSheet.getRange(2, 1, subjectLastRow - 1, 11).getValues()
+      : [];
+
+    const subject = subjects.find(row =>
+      String(row[0]).trim() === clean.subjectId
+    );
+
+    if (!subject || String(subject[7]).trim() !== "Active") {
+      throw new Error("Subject tidak dijumpai atau tidak aktif.");
+    }
+
+    const now = new Date();
+    const completedAt =
+      clean.status === "Completed"
+        ? (oldRow[8] || now)
+        : "";
+
+    const updatedRow = [
+      id,
+      clean.subjectId,
+      clean.title,
+      clean.description,
+      academicAssignmentParseDate_(clean.assignedDate),
+      academicAssignmentParseDate_(clean.dueDate),
+      clean.priority,
+      clean.status,
+      completedAt,
+      clean.notes,
+      oldRow[10],
+      now
+    ];
+
+    assignmentSheet.getRange(rowNumber, 1, 1, 12).setValues([updatedRow]);
+
+    logActivity(
+      "EDIT_ACADEMIC_ASSIGNMENT",
+      "ID: " + id + " | Title: " + clean.title
+    );
+
+    return {
+      success: true,
+      message: "Academic assignment updated successfully.",
+      assignmentId: id
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testUpdateAcademicAssignment() {
+  const result = updateAcademicAssignment("ASG-EB17B06E", {
+    subjectId: "SUB-4CC160E5",
+    title: "TEST Assignment - Module 3 UPDATED",
+    description: "Updated description for EDIT validation.",
+    assignedDate: "2026-12-14",
+    dueDate: "2026-12-22",
+    priority: "Urgent",
+    status: "In Progress",
+    notes: "EDIT test successful if updated values appear in READ."
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyUpdatedAcademicAssignment() {
+  const result = getAcademicAssignments();
+
+  const assignment = result.assignments.find(
+    item => item.id === "ASG-EB17B06E"
+  );
+
+  console.log(JSON.stringify({
+    success: result.success,
+    total: result.total,
+    assignmentFound: !!assignment,
+    title: assignment ? assignment.title : null,
+    priority: assignment ? assignment.priority : null,
+    status: assignment ? assignment.status : null,
+    dueDate: assignment ? assignment.dueDate : null,
+    inProgressCount: result.inProgress
+  }, null, 2));
+}
+
+function updateAcademicAssignmentStatus(assignmentId, newStatus) {
+  const id = String(assignmentId || "").trim();
+  const status = String(newStatus || "").trim();
+
+  if (!id) throw new Error("Assignment ID diperlukan.");
+
+  if (!ACADEMIC_ASSIGNMENT_STATUS.includes(status)) {
+    throw new Error("Status assignment tidak sah.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+
+  try {
+    const ss = getDatabase();
+    const sheet = ss.getSheetByName("Academic_Assignments");
+
+    if (!sheet) throw new Error("Academic_Assignments tidak dijumpai.");
+
+    validateAcademicSheetHeaders(
+      sheet,
+      getAcademicSheetConfig_("Academic_Assignments")
+    );
+
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) throw new Error("Assignment tidak dijumpai.");
+
+    const rows = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+    const index = rows.findIndex(
+      row => String(row[0]).trim() === id
+    );
+
+    if (index === -1) throw new Error("Assignment ID tidak dijumpai.");
+
+    const rowNumber = index + 2;
+    const oldRow = rows[index];
+    const oldStatus = String(oldRow[7]).trim();
+
+    if (oldStatus === "Cancelled") {
+      throw new Error("Assignment Cancelled dikekalkan sebagai rekod sejarah dan tidak boleh diaktifkan semula.");
+    }
+
+    if (oldStatus === status) {
+      return {
+        success: true,
+        message: "Assignment sudah mempunyai status tersebut.",
+        assignmentId: id,
+        status: status
+      };
+    }
+
+    const now = new Date();
+    let completedAt = oldRow[8];
+
+    if (status === "Completed") {
+      completedAt = completedAt || now;
+    } else {
+      completedAt = "";
+    }
+
+    sheet.getRange(rowNumber, 8).setValue(status);
+    sheet.getRange(rowNumber, 9).setValue(completedAt);
+    sheet.getRange(rowNumber, 12).setValue(now);
+
+    logActivity(
+      "UPDATE_ACADEMIC_ASSIGNMENT_STATUS",
+      "ID: " + id +
+      " | " + oldStatus + " -> " + status
+    );
+
+    return {
+      success: true,
+      message: "Assignment status updated successfully.",
+      assignmentId: id,
+      oldStatus: oldStatus,
+      newStatus: status
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testCompleteAcademicAssignment() {
+  const result = updateAcademicAssignmentStatus(
+    "ASG-EB17B06E",
+    "Completed"
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyCompletedAcademicAssignment() {
+  const result = getAcademicAssignments();
+
+  const assignment = result.assignments.find(
+    item => item.id === "ASG-EB17B06E"
+  );
+
+  console.log(JSON.stringify({
+    success: result.success,
+    assignmentFound: !!assignment,
+    title: assignment ? assignment.title : null,
+    status: assignment ? assignment.status : null,
+    completedAt: assignment ? assignment.completedAt : null,
+    completedCount: result.completed
+  }, null, 2));
+}
+
+function testCancelAcademicAssignment() {
+  const result = updateAcademicAssignmentStatus(
+    "ASG-EB17B06E",
+    "Cancelled"
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyCancelledAcademicAssignment() {
+  const result = getAcademicAssignments();
+
+  const assignment = result.assignments.find(
+    item => item.id === "ASG-EB17B06E"
+  );
+
+  console.log(JSON.stringify({
+    success: result.success,
+    assignmentFound: !!assignment,
+    status: assignment ? assignment.status : null,
+    completedAt: assignment ? assignment.completedAt : null,
+    cancelledCount: result.cancelled,
+    total: result.total
+  }, null, 2));
+}
+
+function testPreventReactivationCancelledAssignment() {
+  try {
+    const result = updateAcademicAssignmentStatus(
+      "ASG-EB17B06E",
+      "Planned"
+    );
+
+    console.log(JSON.stringify({
+      testPassed: false,
+      message: "Sistem membenarkan reactivation.",
+      result: result
+    }, null, 2));
+
+  } catch (error) {
+    console.log(JSON.stringify({
+      testPassed: true,
+      expectedRejection: error.message
+    }, null, 2));
+  }
+}
+
+const ACADEMIC_PROGRESS_ACTIVITY_TYPES = [
+  "Reading",
+  "Practice",
+  "Revision",
+  "Assignment",
+  "Research",
+  "Project",
+  "Other"
+];
+
+function academicProgressFormatDate_(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "yyyy-MM-dd"
+    );
+  }
+
+  return String(value).trim();
+}
+
+function academicProgressFormatDateTime_(value) {
+  if (!value) return "";
+
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(
+      value,
+      PCC_CONFIG.timezone,
+      "dd/MM/yyyy HH:mm:ss"
+    );
+  }
+
+  return String(value).trim();
+}
+
+function validateAcademicProgressData_(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Study Progress data diperlukan.");
+  }
+
+  const subjectId = String(data.subjectId || "").trim();
+  const studyDate = String(data.studyDate || "").trim();
+  const topic = String(data.topic || "").trim();
+  const activityType = String(data.activityType || "").trim();
+  const durationMinutes = Number(data.durationMinutes);
+  const progressPercent = Number(data.progressPercent);
+  const notes = String(data.notes || "").trim();
+
+  if (!subjectId) {
+    throw new Error("Subject wajib dipilih.");
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(studyDate)) {
+    throw new Error("Study Date mesti menggunakan format YYYY-MM-DD.");
+  }
+
+  const parts = studyDate.split("-").map(Number);
+  const parsedDate = new Date(
+    parts[0], parts[1] - 1, parts[2]
+  );
+
+  if (
+    parsedDate.getFullYear() !== parts[0] ||
+    parsedDate.getMonth() !== parts[1] - 1 ||
+    parsedDate.getDate() !== parts[2]
+  ) {
+    throw new Error("Study Date bukan tarikh yang sah.");
+  }
+
+  const today = Utilities.formatDate(
+    new Date(),
+    PCC_CONFIG.timezone,
+    "yyyy-MM-dd"
+  );
+
+  if (studyDate > today) {
+    throw new Error("Study Date tidak boleh melebihi tarikh hari ini.");
+  }
+
+  if (!topic || topic.length > 200) {
+    throw new Error("Topic wajib diisi dan maksimum 200 aksara.");
+  }
+
+  if (!ACADEMIC_PROGRESS_ACTIVITY_TYPES.includes(activityType)) {
+    throw new Error("Activity Type tidak sah.");
+  }
+
+  if (
+    !Number.isInteger(durationMinutes) ||
+    durationMinutes < 1 ||
+    durationMinutes > 1440
+  ) {
+    throw new Error("Duration mesti antara 1 hingga 1440 minit.");
+  }
+
+  if (
+    !Number.isFinite(progressPercent) ||
+    progressPercent < 0 ||
+    progressPercent > 100
+  ) {
+    throw new Error("Progress mesti antara 0 hingga 100.");
+  }
+
+  if (notes.length > 2000) {
+    throw new Error("Notes maksimum 2000 aksara.");
+  }
+
+  return {
+    subjectId,
+    studyDate,
+    topic,
+    activityType,
+    durationMinutes,
+    progressPercent,
+    notes
+  };
+}
+
+function getAcademicProgress() {
+  const ss = getDatabase();
+
+  const progressSheet = ss.getSheetByName("Academic_Progress");
+  const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+  if (!progressSheet || !subjectSheet) {
+    throw new Error("Academic database sheet tidak lengkap.");
+  }
+
+  validateAcademicSheetHeaders(
+    progressSheet,
+    getAcademicSheetConfig_("Academic_Progress")
+  );
+
+  validateAcademicSheetHeaders(
+    subjectSheet,
+    getAcademicSheetConfig_("Academic_Subjects")
+  );
+
+  const subjectMap = {};
+  const subjectLastRow = subjectSheet.getLastRow();
+
+  if (subjectLastRow >= 2) {
+    const subjectRows = subjectSheet
+      .getRange(2, 1, subjectLastRow - 1, 11)
+      .getValues();
+
+    subjectRows.forEach(row => {
+      const id = String(row[0] || "").trim();
+
+      if (id) {
+        subjectMap[id] = {
+          subjectCode: String(row[1] || ""),
+          subjectName: String(row[2] || ""),
+          subjectStatus: String(row[7] || "")
+        };
+      }
+    });
+  }
+
+  const progress = [];
+  const lastRow = progressSheet.getLastRow();
+
+  if (lastRow >= 2) {
+    const rows = progressSheet
+      .getRange(2, 1, lastRow - 1, 9)
+      .getValues();
+
+    rows.forEach(row => {
+      const id = String(row[0] || "").trim();
+      if (!id) return;
+
+      const subjectId = String(row[1] || "").trim();
+      const subject = subjectMap[subjectId] || {};
+
+      progress.push({
+        id,
+        subjectId,
+        subjectCode: subject.subjectCode || "",
+        subjectName: subject.subjectName || "",
+        subjectStatus: subject.subjectStatus || "Unknown",
+        studyDate: academicProgressFormatDate_(row[2]),
+        topic: String(row[3] || ""),
+        activityType: String(row[4] || ""),
+        durationMinutes: Number(row[5]) || 0,
+        progressPercent: Number(row[6]) || 0,
+        notes: String(row[7] || ""),
+        createdAt: academicProgressFormatDateTime_(row[8])
+      });
+    });
+  }
+
+  progress.sort((a, b) =>
+    b.studyDate.localeCompare(a.studyDate) ||
+    b.createdAt.localeCompare(a.createdAt)
+  );
+
+  const totalMinutes = progress.reduce(
+    (sum, item) => sum + item.durationMinutes,
+    0
+  );
+
+  const averageProgress = progress.length
+    ? progress.reduce(
+        (sum, item) => sum + item.progressPercent, 0
+      ) / progress.length
+    : 0;
+
+  const activityCounts = {};
+
+  ACADEMIC_PROGRESS_ACTIVITY_TYPES.forEach(type => {
+    activityCounts[type] = progress.filter(
+      item => item.activityType === type
+    ).length;
+  });
+
+  return {
+    success: true,
+    progress,
+    total: progress.length,
+    totalMinutes,
+    totalHours: Math.round(totalMinutes / 60 * 100) / 100,
+    averageProgress: Math.round(averageProgress * 100) / 100,
+    activityCounts,
+    latest: progress.slice(0, 5)
+  };
+}
+
+function testGetAcademicProgress() {
+  const result = getAcademicProgress();
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function academicProgressParseDate_(dateString) {
+  const parts = String(dateString).split("-").map(Number);
+
+  return new Date(
+    parts[0],
+    parts[1] - 1,
+    parts[2],
+    12, 0, 0
+  );
+}
+
+function addAcademicProgress(data) {
+  const clean = validateAcademicProgressData_(data);
+  const lock = LockService.getScriptLock();
+
+  lock.waitLock(30000);
+
+  try {
+    const ss = getDatabase();
+
+    const progressSheet = ss.getSheetByName("Academic_Progress");
+    const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+    if (!progressSheet || !subjectSheet) {
+      throw new Error("Academic database sheet tidak lengkap.");
+    }
+
+    validateAcademicSheetHeaders(
+      progressSheet,
+      getAcademicSheetConfig_("Academic_Progress")
+    );
+
+    validateAcademicSheetHeaders(
+      subjectSheet,
+      getAcademicSheetConfig_("Academic_Subjects")
+    );
+
+    const subjectLastRow = subjectSheet.getLastRow();
+
+    if (subjectLastRow < 2) {
+      throw new Error("Subject tidak dijumpai.");
+    }
+
+    const subjectRows = subjectSheet
+      .getRange(2, 1, subjectLastRow - 1, 11)
+      .getValues();
+
+    const subject = subjectRows.find(row =>
+      String(row[0]).trim() === clean.subjectId
+    );
+
+    if (!subject) {
+      throw new Error("Subject ID tidak sah.");
+    }
+
+    if (String(subject[7]).trim() !== "Active") {
+      throw new Error("Study Progress hanya boleh dikaitkan dengan subject Active.");
+    }
+
+    const now = new Date();
+
+    const progressId = "PRG-" +
+      Utilities.getUuid().substring(0, 8).toUpperCase();
+
+    const newRow = [
+      progressId,
+      clean.subjectId,
+      academicProgressParseDate_(clean.studyDate),
+      clean.topic,
+      clean.activityType,
+      clean.durationMinutes,
+      clean.progressPercent,
+      clean.notes,
+      now
+    ];
+
+    progressSheet.appendRow(newRow);
+
+    logActivity(
+      "ADD_ACADEMIC_PROGRESS",
+      "ID: " + progressId +
+      " | Subject: " + String(subject[1]) +
+      " | Topic: " + clean.topic +
+      " | Duration: " + clean.durationMinutes + " minutes"
+    );
+
+    return {
+      success: true,
+      message: "Study Progress added successfully.",
+      progressId: progressId
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testAddAcademicProgress() {
+  const result = addAcademicProgress({
+    subjectId: "SUB-4CC160E5",
+    studyDate: "2026-12-14",
+    topic: "TEST Study Progress - Module 4",
+    activityType: "Revision",
+    durationMinutes: 60,
+    progressPercent: 50,
+    notes: "Temporary backend test for Study Progress ADD."
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyAcademicProgress() {
+  const result = getAcademicProgress();
+
+  const record = result.progress.find(
+    item => item.id === "PRG-19FD71B0"
+  );
+
+  console.log(JSON.stringify({
+    success: result.success,
+    total: result.total,
+    recordFound: !!record,
+    record: record || null,
+    totalMinutes: result.totalMinutes,
+    totalHours: result.totalHours,
+    averageProgress: result.averageProgress
+  }, null, 2));
+}
+
+function updateAcademicProgress(progressId, data) {
+  const id = String(progressId || "").trim();
+
+  if (!id) {
+    throw new Error("Progress ID diperlukan.");
+  }
+
+  const clean = validateAcademicProgressData_(data);
+  const lock = LockService.getScriptLock();
+
+  lock.waitLock(30000);
+
+  try {
+    const ss = getDatabase();
+
+    const progressSheet = ss.getSheetByName("Academic_Progress");
+    const subjectSheet = ss.getSheetByName("Academic_Subjects");
+
+    if (!progressSheet || !subjectSheet) {
+      throw new Error("Academic database sheet tidak lengkap.");
+    }
+
+    validateAcademicSheetHeaders(
+      progressSheet,
+      getAcademicSheetConfig_("Academic_Progress")
+    );
+
+    validateAcademicSheetHeaders(
+      subjectSheet,
+      getAcademicSheetConfig_("Academic_Subjects")
+    );
+
+    const lastRow = progressSheet.getLastRow();
+
+    if (lastRow < 2) {
+      throw new Error("Study Progress tidak dijumpai.");
+    }
+
+    const rows = progressSheet
+      .getRange(2, 1, lastRow - 1, 9)
+      .getValues();
+
+    const index = rows.findIndex(
+      row => String(row[0]).trim() === id
+    );
+
+    if (index === -1) {
+      throw new Error("Progress ID tidak dijumpai.");
+    }
+
+    const subjectLastRow = subjectSheet.getLastRow();
+
+    const subjects = subjectLastRow >= 2
+      ? subjectSheet.getRange(2, 1, subjectLastRow - 1, 11).getValues()
+      : [];
+
+    const subject = subjects.find(row =>
+      String(row[0]).trim() === clean.subjectId
+    );
+
+    if (!subject || String(subject[7]).trim() !== "Active") {
+      throw new Error("Subject tidak dijumpai atau tidak aktif.");
+    }
+
+    const rowNumber = index + 2;
+    const oldRow = rows[index];
+
+    const updatedRow = [
+      id,
+      clean.subjectId,
+      academicProgressParseDate_(clean.studyDate),
+      clean.topic,
+      clean.activityType,
+      clean.durationMinutes,
+      clean.progressPercent,
+      clean.notes,
+      oldRow[8]
+    ];
+
+    progressSheet
+      .getRange(rowNumber, 1, 1, 9)
+      .setValues([updatedRow]);
+
+    logActivity(
+      "EDIT_ACADEMIC_PROGRESS",
+      "ID: " + id +
+      " | Topic: " + clean.topic +
+      " | Duration: " + clean.durationMinutes + " minutes"
+    );
+
+    return {
+      success: true,
+      message: "Study Progress updated successfully.",
+      progressId: id
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testUpdateAcademicProgress() {
+  const result = updateAcademicProgress("PRG-19FD71B0", {
+    subjectId: "SUB-4CC160E5",
+    studyDate: "2026-12-14",
+    topic: "TEST Study Progress - Module 4 UPDATED",
+    activityType: "Practice",
+    durationMinutes: 90,
+    progressPercent: 75,
+    notes: "EDIT test successful if updated values appear in READ."
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testVerifyUpdatedAcademicProgress() {
+  const result = getAcademicProgress();
+
+  const record = result.progress.find(
+    item => item.id === "PRG-19FD71B0"
+  );
+
+  console.log(JSON.stringify({
+    success: result.success,
+    total: result.total,
+    recordFound: !!record,
+    topic: record ? record.topic : null,
+    activityType: record ? record.activityType : null,
+    durationMinutes: record ? record.durationMinutes : null,
+    progressPercent: record ? record.progressPercent : null,
+    totalMinutes: result.totalMinutes,
+    totalHours: result.totalHours,
+    averageProgress: result.averageProgress
+  }, null, 2));
+}
+
+function getAcademicProgressSummary() {
+  const result = getAcademicProgress();
+
+  const subjectSummary = {};
+  const activitySummary = {};
+
+  ACADEMIC_PROGRESS_ACTIVITY_TYPES.forEach(type => {
+    activitySummary[type] = {
+      sessions: 0,
+      totalMinutes: 0
+    };
+  });
+
+  result.progress.forEach(item => {
+    const subjectId = item.subjectId;
+
+    if (!subjectSummary[subjectId]) {
+      subjectSummary[subjectId] = {
+        subjectId: subjectId,
+        subjectCode: item.subjectCode,
+        subjectName: item.subjectName,
+        sessions: 0,
+        totalMinutes: 0,
+        averageProgress: 0,
+        progressTotal: 0
+      };
+    }
+
+    const subject = subjectSummary[subjectId];
+
+    subject.sessions++;
+    subject.totalMinutes += item.durationMinutes;
+    subject.progressTotal += item.progressPercent;
+
+    const activity = item.activityType;
+
+    if (!activitySummary[activity]) {
+      activitySummary[activity] = {
+        sessions: 0,
+        totalMinutes: 0
+      };
+    }
+
+    activitySummary[activity].sessions++;
+    activitySummary[activity].totalMinutes += item.durationMinutes;
+  });
+
+  const subjects = Object.values(subjectSummary).map(subject => {
+    subject.averageProgress = subject.sessions
+      ? Math.round(
+          subject.progressTotal / subject.sessions * 100
+        ) / 100
+      : 0;
+
+    delete subject.progressTotal;
+
+    return subject;
+  });
+
+  subjects.sort((a, b) =>
+    b.totalMinutes - a.totalMinutes
+  );
+
+  return {
+    success: true,
+    overall: {
+      totalSessions: result.total,
+      totalMinutes: result.totalMinutes,
+      totalHours: result.totalHours,
+      averageProgress: result.averageProgress
+    },
+    subjects: subjects,
+    activities: activitySummary,
+    latestRecords: result.latest
+  };
+}
+
+function testGetAcademicProgressSummary() {
+  const result = getAcademicProgressSummary();
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testAcademicProgressValidation() {
+  const base = {
+    subjectId: "SUB-4CC160E5",
+    studyDate: "2026-12-14",
+    topic: "Validation Test",
+    activityType: "Practice",
+    durationMinutes: 60,
+    progressPercent: 50,
+    notes: ""
+  };
+
+  const tests = [
+    {
+      name: "Empty Topic",
+      data: { ...base, topic: "" }
+    },
+    {
+      name: "Invalid Activity",
+      data: { ...base, activityType: "Invalid" }
+    },
+    {
+      name: "Zero Duration",
+      data: { ...base, durationMinutes: 0 }
+    },
+    {
+      name: "Duration Above Limit",
+      data: { ...base, durationMinutes: 1441 }
+    },
+    {
+      name: "Progress Above 100",
+      data: { ...base, progressPercent: 101 }
+    },
+    {
+      name: "Invalid Date",
+      data: { ...base, studyDate: "2026-02-30" }
+    },
+    {
+      name: "Future Date",
+      data: { ...base, studyDate: "2027-01-01" }
+    }
+  ];
+
+  const results = tests.map(test => {
+    try {
+      validateAcademicProgressData_(test.data);
+
+      return {
+        test: test.name,
+        passed: false,
+        message: "Invalid data was accepted."
+      };
+
+    } catch (error) {
+      return {
+        test: test.name,
+        passed: true,
+        message: error.message
+      };
+    }
+  });
+
+  console.log(JSON.stringify({
+    totalTests: results.length,
+    passed: results.filter(x => x.passed).length,
+    failed: results.filter(x => !x.passed).length,
+    results: results
+  }, null, 2));
+}
+
+function testAcademicReminderReadiness() {
+  const db = getDatabase();
+  const config = getAcademicSheetConfig_("Academic_Reminders");
+  const sheet = db.getSheetByName("Academic_Reminders");
+
+  if (!sheet) {
+    throw new Error("Academic_Reminders sheet tidak dijumpai.");
+  }
+
+  const actualHeaders = sheet
+    .getRange(1, 1, 1, config.headers.length)
+    .getValues()[0];
+
+  const headersMatch = config.headers.every(
+    (header, index) => actualHeaders[index] === header
+  );
+
+  const result = {
+    success: headersMatch,
+    sheetName: sheet.getName(),
+    expectedHeaders: config.headers,
+    actualHeaders: actualHeaders,
+    dataRows: Math.max(0, sheet.getLastRow() - 1),
+    reminderFunctions: [
+      "getAcademicReminders",
+      "addAcademicReminder",
+      "updateAcademicReminder",
+      "updateAcademicReminderStatus"
+    ].map(name => ({
+      name: name,
+      exists: typeof globalThis[name] === "function"
+    }))
+  };
+
+  console.log(JSON.stringify(result, null, 2));
+
+  if (!headersMatch) {
+    throw new Error("Struktur header Academic_Reminders tidak sepadan.");
+  }
+}
+
+const ACADEMIC_REMINDER_TYPES = [
+  "Assignment",
+  "Class",
+  "Study",
+  "General"
+];
+
+const ACADEMIC_REMINDER_RELATED_TYPES = [
+  "None",
+  "Subject",
+  "Assignment",
+  "Calendar"
+];
+
+const ACADEMIC_REMINDER_STATUSES = [
+  "Pending",
+  "Triggered",
+  "Completed",
+  "Cancelled"
+];
+
+function academicReminderFormatDateTime_(value) {
+  if (!value) return "";
+
+  const date = value instanceof Date
+    ? value
+    : new Date(value);
+
+  if (isNaN(date.getTime())) return "";
+
+  return Utilities.formatDate(
+    date,
+    PCC_CONFIG.timezone,
+    "yyyy-MM-dd'T'HH:mm:ss"
+  );
+}
+
+function academicReminderValidateDateTime_(value, fieldName) {
+  if (!value) {
+    throw new Error(fieldName + " wajib diisi.");
+  }
+
+  const date = value instanceof Date
+    ? value
+    : new Date(value);
+
+  if (isNaN(date.getTime())) {
+    throw new Error(fieldName + " bukan tarikh/masa yang sah.");
+  }
+
+  return date;
+}
+
+function validateAcademicReminderData_(data) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Data peringatan tidak sah.");
+  }
+
+  const title = String(data.title || "").trim();
+
+  if (!title || title.length > 200) {
+    throw new Error("Title wajib diisi dan maksimum 200 aksara.");
+  }
+
+  const reminderType = String(data.reminderType || "");
+
+  if (!ACADEMIC_REMINDER_TYPES.includes(reminderType)) {
+    throw new Error("Reminder Type tidak sah.");
+  }
+
+  const relatedType = String(data.relatedType || "None");
+
+  if (!ACADEMIC_REMINDER_RELATED_TYPES.includes(relatedType)) {
+    throw new Error("Related Type tidak sah.");
+  }
+
+  const relatedId = String(data.relatedId || "").trim();
+
+  if (relatedType === "None" && relatedId) {
+    throw new Error("Related ID mesti kosong untuk Related Type None.");
+  }
+
+  if (relatedType !== "None" && !relatedId) {
+    throw new Error("Related ID wajib diisi untuk pautan rekod.");
+  }
+
+  const reminderDate = academicReminderValidateDateTime_(
+    data.reminderDateTime,
+    "Reminder DateTime"
+  );
+
+  let targetDate = null;
+
+  if (data.targetDateTime) {
+    targetDate = academicReminderValidateDateTime_(
+      data.targetDateTime,
+      "Target DateTime"
+    );
+
+    if (reminderDate.getTime() > targetDate.getTime()) {
+      throw new Error(
+        "Reminder DateTime tidak boleh melebihi Target DateTime."
+      );
+    }
+  }
+
+  const notes = String(data.notes || "");
+
+  if (notes.length > 2000) {
+    throw new Error("Notes maksimum 2000 aksara.");
+  }
+
+  return {
+    title: title,
+    reminderType: reminderType,
+    relatedType: relatedType,
+    relatedId: relatedId,
+    targetDateTime: targetDate,
+    reminderDateTime: reminderDate,
+    notes: notes
+  };
+}
+
+function testAcademicReminderValidation() {
+  const base = {
+    title: "Test Reminder",
+    reminderType: "Study",
+    relatedType: "None",
+    relatedId: "",
+    targetDateTime: "2026-12-20T10:00:00",
+    reminderDateTime: "2026-12-20T09:00:00",
+    notes: "Validation test"
+  };
+
+  const tests = [
+    {
+      name: "Valid Reminder",
+      data: { ...base },
+      shouldPass: true
+    },
+    {
+      name: "Empty Title",
+      data: { ...base, title: "" }
+    },
+    {
+      name: "Invalid Reminder Type",
+      data: { ...base, reminderType: "Invalid" }
+    },
+    {
+      name: "Invalid Related Type",
+      data: { ...base, relatedType: "Invalid" }
+    },
+    {
+      name: "Missing Related ID",
+      data: { ...base, relatedType: "Subject" }
+    },
+    {
+      name: "Related ID With None",
+      data: { ...base, relatedId: "TEST001" }
+    },
+    {
+      name: "Invalid Reminder Date",
+      data: { ...base, reminderDateTime: "invalid-date" }
+    },
+    {
+      name: "Reminder After Target",
+      data: {
+        ...base,
+        reminderDateTime: "2026-12-21T10:00:00"
+      }
+    }
+  ];
+
+  const results = tests.map(test => {
+    try {
+      validateAcademicReminderData_(test.data);
+
+      return {
+        test: test.name,
+        passed: test.shouldPass === true,
+        message: "Validation accepted."
+      };
+    } catch (error) {
+      return {
+        test: test.name,
+        passed: test.shouldPass !== true,
+        message: error.message
+      };
+    }
+  });
+
+  console.log(JSON.stringify({
+    totalTests: results.length,
+    passed: results.filter(x => x.passed).length,
+    failed: results.filter(x => !x.passed).length,
+    results: results
+  }, null, 2));
+}
+
+function getAcademicReminders() {
+  const db = getDatabase();
+  const sheet = db.getSheetByName("Academic_Reminders");
+
+  if (!sheet) {
+    throw new Error("Academic_Reminders sheet tidak dijumpai.");
+  }
+
+  const config = getAcademicSheetConfig_("Academic_Reminders");
+  validateAcademicSheetHeaders(sheet, config);
+
+  const lastRow = sheet.getLastRow();
+
+  if (lastRow < 2) {
+    return {
+      success: true,
+      reminders: [],
+      total: 0,
+      statusCounts: {
+        Pending: 0,
+        Triggered: 0,
+        Completed: 0,
+        Cancelled: 0
+      }
+    };
+  }
+
+  const values = sheet.getRange(
+    2, 1, lastRow - 1, config.headers.length
+  ).getValues();
+
+  const reminders = values.map(row => ({
+    id: String(row[0] || ""),
+    reminderType: String(row[1] || ""),
+    title: String(row[2] || ""),
+    relatedType: String(row[3] || "None"),
+    relatedId: String(row[4] || ""),
+    targetDateTime: academicReminderFormatDateTime_(row[5]),
+    reminderDateTime: academicReminderFormatDateTime_(row[6]),
+    status: String(row[7] || "Pending"),
+    notes: String(row[8] || ""),
+    createdAt: academicReminderFormatDateTime_(row[9]),
+    updatedAt: academicReminderFormatDateTime_(row[10])
+  })).filter(item => item.id);
+
+  reminders.sort((a, b) =>
+    a.reminderDateTime.localeCompare(b.reminderDateTime)
+  );
+
+  const statusCounts = {
+    Pending: 0,
+    Triggered: 0,
+    Completed: 0,
+    Cancelled: 0
+  };
+
+  reminders.forEach(item => {
+    if (Object.prototype.hasOwnProperty.call(
+      statusCounts, item.status
+    )) {
+      statusCounts[item.status]++;
+    }
+  });
+
+  return {
+    success: true,
+    reminders: reminders,
+    total: reminders.length,
+    statusCounts: statusCounts
+  };
+}
+
+function testGetAcademicReminders() {
+  const result = getAcademicReminders();
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function academicReminderValidateRelation_(data) {
+  const db = getDatabase();
+
+  if (data.relatedType === "None") return;
+
+  if (data.relatedType === "Subject") {
+    const sheet = db.getSheetByName("Academic_Subjects");
+    if (!sheet) throw new Error("Academic_Subjects tidak dijumpai.");
+
+    const rows = sheet.getDataRange().getValues();
+    const found = rows.slice(1).some(row =>
+      String(row[0]) === data.relatedId &&
+      String(row[7]) === "Active"
+    );
+
+    if (!found) {
+      throw new Error("Subject tidak dijumpai atau tidak aktif.");
+    }
+  }
+
+  if (data.relatedType === "Assignment") {
+    const sheet = db.getSheetByName("Academic_Assignments");
+    if (!sheet) throw new Error("Academic_Assignments tidak dijumpai.");
+
+    const rows = sheet.getDataRange().getValues();
+    const found = rows.slice(1).some(row =>
+      String(row[0]) === data.relatedId &&
+      String(row[7]) !== "Cancelled"
+    );
+
+    if (!found) {
+      throw new Error("Assignment tidak dijumpai atau telah dibatalkan.");
+    }
+  }
+
+  if (data.relatedType === "Calendar") {
+    const sheet = db.getSheetByName("Events");
+    if (!sheet) throw new Error("Events sheet tidak dijumpai.");
+
+    const rows = sheet.getDataRange().getValues();
+    const found = rows.slice(1).some(row =>
+      String(row[0]) === data.relatedId
+    );
+
+    if (!found) {
+      throw new Error("Calendar Event tidak dijumpai.");
+    }
+  }
+}
+
+function addAcademicReminder(data) {
+  const validated = validateAcademicReminderData_(data);
+
+  academicReminderValidateRelation_(validated);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const db = getDatabase();
+    const sheet = db.getSheetByName("Academic_Reminders");
+
+    if (!sheet) {
+      throw new Error("Academic_Reminders sheet tidak dijumpai.");
+    }
+
+    const config = getAcademicSheetConfig_("Academic_Reminders");
+    validateAcademicSheetHeaders(sheet, config);
+
+    const now = new Date();
+    const reminderId = "REM-" +
+      Utilities.getUuid().replace(/-/g, "").substring(0, 8).toUpperCase();
+
+    sheet.appendRow([
+      reminderId,
+      validated.reminderType,
+      validated.title,
+      validated.relatedType,
+      validated.relatedId,
+      validated.targetDateTime || "",
+      validated.reminderDateTime,
+      "Pending",
+      validated.notes,
+      now,
+      now
+    ]);
+
+    logActivity(
+      "ADD_ACADEMIC_REMINDER",
+      reminderId + " - " + validated.title
+    );
+
+    return {
+      success: true,
+      reminderId: reminderId,
+      message: "Academic Reminder berjaya ditambah."
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testAddAcademicReminder() {
+  const result = addAcademicReminder({
+    title: "TEST Academic Reminder - Module 5",
+    reminderType: "Study",
+    relatedType: "None",
+    relatedId: "",
+    targetDateTime: "2026-12-20T10:00:00",
+    reminderDateTime: "2026-12-20T09:00:00",
+    notes: "Test ADD Module 5."
+  });
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function updateAcademicReminder(reminderId, data) {
+  if (!reminderId) {
+    throw new Error("Reminder ID wajib diisi.");
+  }
+
+  const validated = validateAcademicReminderData_(data);
+  academicReminderValidateRelation_(validated);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const db = getDatabase();
+    const sheet = db.getSheetByName("Academic_Reminders");
+
+    if (!sheet) {
+      throw new Error("Academic_Reminders sheet tidak dijumpai.");
+    }
+
+    const config = getAcademicSheetConfig_("Academic_Reminders");
+    validateAcademicSheetHeaders(sheet, config);
+
+    const lastRow = sheet.getLastRow();
+
+    if (lastRow < 2) {
+      throw new Error("Reminder tidak dijumpai.");
+    }
+
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1)
+      .getValues();
+
+    const index = ids.findIndex(row =>
+      String(row[0]) === String(reminderId)
+    );
+
+    if (index === -1) {
+      throw new Error("Reminder ID tidak dijumpai.");
+    }
+
+    const rowNumber = index + 2;
+    const existing = sheet.getRange(
+      rowNumber, 1, 1, config.headers.length
+    ).getValues()[0];
+
+    const oldStatus = String(existing[7] || "Pending");
+
+    if (oldStatus === "Cancelled") {
+      throw new Error(
+        "Reminder Cancelled ialah rekod sejarah dan tidak boleh diedit."
+      );
+    }
+
+    const now = new Date();
+
+    sheet.getRange(rowNumber, 2, 1, 10).setValues([[
+      validated.reminderType,
+      validated.title,
+      validated.relatedType,
+      validated.relatedId,
+      validated.targetDateTime || "",
+      validated.reminderDateTime,
+      oldStatus,
+      validated.notes,
+      existing[9],
+      now
+    ]]);
+
+    logActivity(
+      "EDIT_ACADEMIC_REMINDER",
+      reminderId + " - " + validated.title
+    );
+
+    return {
+      success: true,
+      reminderId: reminderId,
+      message: "Academic Reminder berjaya dikemaskini."
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testUpdateAcademicReminder() {
+  const result = updateAcademicReminder(
+    "REM-76867B0D",
+    {
+      title: "TEST Academic Reminder - Module 5 UPDATED",
+      reminderType: "Assignment",
+      relatedType: "None",
+      relatedId: "",
+      targetDateTime: "2026-12-21T11:00:00",
+      reminderDateTime: "2026-12-21T10:00:00",
+      notes: "EDIT test successful."
+    }
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function updateAcademicReminderStatus(reminderId, newStatus) {
+  if (!reminderId) {
+    throw new Error("Reminder ID wajib diisi.");
+  }
+
+  if (!ACADEMIC_REMINDER_STATUSES.includes(newStatus)) {
+    throw new Error("Reminder Status tidak sah.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const db = getDatabase();
+    const sheet = db.getSheetByName("Academic_Reminders");
+
+    if (!sheet) {
+      throw new Error("Academic_Reminders sheet tidak dijumpai.");
+    }
+
+    const config = getAcademicSheetConfig_("Academic_Reminders");
+    validateAcademicSheetHeaders(sheet, config);
+
+    const lastRow = sheet.getLastRow();
+
+    if (lastRow < 2) {
+      throw new Error("Reminder tidak dijumpai.");
+    }
+
+    const ids = sheet.getRange(2, 1, lastRow - 1, 1)
+      .getValues();
+
+    const index = ids.findIndex(row =>
+      String(row[0]) === String(reminderId)
+    );
+
+    if (index === -1) {
+      throw new Error("Reminder ID tidak dijumpai.");
+    }
+
+    const rowNumber = index + 2;
+    const currentStatus = String(
+      sheet.getRange(rowNumber, 8).getValue()
+    );
+
+    if (currentStatus === "Completed" ||
+        currentStatus === "Cancelled") {
+      throw new Error(
+        "Status akhir tidak boleh diaktifkan atau diubah semula."
+      );
+    }
+
+    if (currentStatus === "Triggered" &&
+        newStatus === "Pending") {
+      throw new Error(
+        "Reminder Triggered tidak boleh kembali kepada Pending."
+      );
+    }
+
+    if (currentStatus === newStatus) {
+      throw new Error("Reminder sudah mempunyai status tersebut.");
+    }
+
+    sheet.getRange(rowNumber, 8).setValue(newStatus);
+    sheet.getRange(rowNumber, 11).setValue(new Date());
+
+    logActivity(
+      "UPDATE_ACADEMIC_REMINDER_STATUS",
+      reminderId + ": " + currentStatus + " → " + newStatus
+    );
+
+    return {
+      success: true,
+      reminderId: reminderId,
+      previousStatus: currentStatus,
+      newStatus: newStatus,
+      message: "Reminder Status berjaya dikemaskini."
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testTriggerAcademicReminder() {
+  const result = updateAcademicReminderStatus(
+    "REM-76867B0D",
+    "Triggered"
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testCompleteAcademicReminder() {
+  const result = updateAcademicReminderStatus(
+    "REM-76867B0D",
+    "Completed"
+  );
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function testPreventCompletedReminderReactivation() {
+  let rejected = false;
+  let message = "";
+
+  try {
+    updateAcademicReminderStatus(
+      "REM-76867B0D",
+      "Pending"
+    );
+  } catch (error) {
+    rejected = true;
+    message = error.message;
+  }
+
+  console.log(JSON.stringify({
+    test: "Prevent Completed Reminder Reactivation",
+    passed: rejected,
+    rejected: rejected,
+    message: message
+  }, null, 2));
+}
+
+function testAcademicReminderActivityLog() {
+  const db = getDatabase();
+  const sheet = db.getSheetByName("Activity_Log");
+
+  if (!sheet) {
+    throw new Error("Activity_Log sheet tidak dijumpai.");
+  }
+
+  const reminderId = "REM-76867B0D";
+  const lastRow = sheet.getLastRow();
+
+  if (lastRow < 2) {
+    throw new Error("Activity_Log masih kosong.");
+  }
+
+  const rows = sheet.getRange(
+    2, 1, lastRow - 1, 4
+  ).getValues();
+
+  const entries = rows
+    .filter(row =>
+      String(row[2] || "").includes(reminderId)
+    )
+    .map(row => ({
+      activity: String(row[1] || ""),
+      details: String(row[2] || ""),
+      timestamp: academicReminderFormatDateTime_(row[3])
+    }));
+
+  const requiredActivities = [
+    "ADD_ACADEMIC_REMINDER",
+    "EDIT_ACADEMIC_REMINDER",
+    "UPDATE_ACADEMIC_REMINDER_STATUS"
+  ];
+
+  const results = requiredActivities.map(activity => ({
+    activity: activity,
+    found: entries.some(entry => entry.activity === activity)
+  }));
+
+  console.log(JSON.stringify({
+    reminderId: reminderId,
+    totalEntries: entries.length,
+    allActivitiesFound: results.every(item => item.found),
+    results: results,
+    entries: entries
+  }, null, 2));
+}
